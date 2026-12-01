@@ -354,9 +354,9 @@ test("holiday ships and named trails use distinct recognizable preview art", asy
       assert.match(document.querySelector(".ship-preview small").textContent, /^Color #45aee2 \//);
     }
     document.querySelector('[data-avatar-index="16"]').click();
-    assert.equal(document.querySelector(".ship-preview .ship-css-north-star").style.getPropertyValue("--ship-color"), "#45aee2");
-    assert.match(siteStyles, /\.ship-css-north-star\s*\{[^}]*var\(--ship-color\)/);
-    assert.match(siteStyles, /\.ship-sleigh-art svg[^}]*\{/);
+    assert.equal(document.querySelector(".ship-preview .ship-north-star-art").style.getPropertyValue("--ship-color"), "#45aee2");
+    assert.equal(document.querySelector(".ship-preview .ship-north-star-art svg path").getAttribute("fill"), "var(--ship-color)");
+    assert.match(siteStyles, /\.ship-north-star-art\s*\{[^}]*var\(--ship-color\)/);
     for (const [selector, expected] of [
       ['[data-trail-index="21"]', "trail-present-parade"],
       ['[data-trail-index="22"]', "trail-snowfall-wake"],

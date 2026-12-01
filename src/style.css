@@ -167,6 +167,8 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .ship-css-north-star::before { position: absolute; inset: 33% 33%; content: ""; border: 2px solid #25465a; border-radius: 50%; background: #dff7ff; box-shadow: inset 0 0 0 2px #fff6bd; }
 .ship-sleigh-art { overflow: visible; filter: drop-shadow(0 0 7px #f6c46e99); animation: sleigh-flight 1.8s ease-in-out infinite alternate; }
 .ship-sleigh-art svg { overflow: visible; }
+.ship-north-star-art { overflow: visible; filter: drop-shadow(0 0 9px var(--ship-color)) drop-shadow(0 0 18px #fff3bd); animation: north-star-twinkle 1.25s ease-in-out infinite alternate; }
+.ship-north-star-art svg { overflow: visible; }
 .player::after { position: absolute; inset: -16px; content: ''; border: 2px solid #6ecbff; border-radius: 50%; opacity: 0; box-shadow: 0 0 18px #6ecbff, inset 0 0 12px #6ecbff66; pointer-events: none; }
 .player.shielded::after { opacity: .95; animation: shield-bubble 1.4s ease-in-out infinite; }
 .ship-window { position: absolute; top: 9px; left: 10px; width: 22px; height: 17px; border: 2px solid #143746; border-radius: 50%; background: #89d0bf; }
