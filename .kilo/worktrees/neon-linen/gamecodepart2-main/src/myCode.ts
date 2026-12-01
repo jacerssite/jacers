@@ -247,6 +247,11 @@ function pickDistinctLevelIndices(candidates: number[], count: number) {
     return selected;
 }
 
+/* =========================================
+   VSLXPED — JACERS DEVELOPMENT
+   Made from an idea. Built with persistence.
+   ========================================= */
+
 function configurePortalDistribution() {
     levels.forEach((level) => { level.portals = []; level.secretPortals = undefined; });
     const secretLevels = levels.map((level, index) => ({ level, index })).filter(({ level }) => level.secret);

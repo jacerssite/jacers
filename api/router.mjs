@@ -46,3 +46,8 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: "The online service is temporarily unavailable." });
   }
 }
+
+/* =========================================
+   VSLXPED — JACERS DEVELOPMENT
+   Made from an idea. Built with persistence.
+   ========================================= */

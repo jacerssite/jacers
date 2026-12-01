@@ -39,6 +39,11 @@ import {
   isOwnerEquivalentRole,
 } from "./game-data.mjs";
 
+/* =========================================
+   VSLXPED — JACERS DEVELOPMENT
+   Made from an idea. Built with persistence.
+   ========================================= */
+
 const app = express();
 const ownerAccounts = [
   { username: "vslxped", password: process.env.OWNER_PASSWORD },
