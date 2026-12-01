@@ -1266,6 +1266,7 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 	.account-rail { top: auto; bottom: 12px; left: 12px; transform: none; }
 	.update-log-rail { top: 12px; left: 12px; }
 	.home-screen .account-rail { bottom: 68px; }
+	.holiday-tree-button { bottom: 12px; left: 12px; }
 	.account-rail-button { width: 58px; min-height: 58px; font-size: .55rem; }
 	.account-rail-button::before { width: 20px; height: 20px; line-height: 16px; }
 	.offline-owner-button { bottom: 12px; left: 12px; }

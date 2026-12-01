@@ -116,7 +116,10 @@ test("home screen shows Winter Orbit and the Christmas update when the event is 
   });
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
-    assert.ok([...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Winter Orbit"));
+    const holidayButton = document.querySelector(".holiday-tree-button");
+    assert.ok(holidayButton, "Bottom-left Winter Orbit button should be present");
+    assert.equal(holidayButton.hidden, false);
+    assert.equal(holidayButton.closest(".menu-actions"), null);
     clickButton(document, "Updates");
     await waitFor(() => document.querySelector(".update-log-screen"), "Update log did not open");
     assert.match(document.querySelector(".credits-updates").textContent, /Christmas Update/);
