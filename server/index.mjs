@@ -86,7 +86,7 @@ function isInAnnualRange(start, end, now = new Date()) {
   return startTime <= endTime ? current >= startTime && current <= endTime : current >= startTime || current <= endTime;
 }
 function resolveHolidayEventSettings(value, now = new Date()) {
-  const stored = validateHolidayEventSettings(value) ?? { christmasEnabled: false, christmasAutoStart: false, christmasSeasonStart: "12-01", christmasSeasonEnd: "12-31", adventStart: "12-01", adventEnd: "12-25" };
+  const stored = validateHolidayEventSettings(value) ?? { christmasEnabled: false, christmasAutoStart: true, christmasSeasonStart: "12-01", christmasSeasonEnd: "12-31", adventStart: "12-01", adventEnd: "12-25" };
   return {
     ...stored,
     christmasEnabled: stored.christmasEnabled || (stored.christmasAutoStart && isInAnnualRange(stored.christmasSeasonStart, stored.christmasSeasonEnd, now)),
@@ -3886,11 +3886,16 @@ app.get("/api/settings", async (_req, res, next) => {
       db.collection("game_settings").findOne({ _id: "portal_assignments" }),
       db.collection("game_settings").findOne({ _id: "holiday_event" }),
     ]);
+    const savedUpdateLog = validateUpdateLog(updateLog?.value);
     res.json({
       goldenTimeLimitMs: parseGoldenTimeLimit(golden?.value) ? golden.value : 60000,
       rouletteTiers: includeRouletteTitleOdds(validateRouletteTiers(roulette?.value) ?? defaultRouletteTiers),
       version: version?.value ?? "1",
-      updateLog: validateUpdateLog(updateLog?.value) ?? [],
+      updateLog: savedUpdateLog?.length ? savedUpdateLog : [{
+        date: new Date().toISOString().slice(0, 10),
+        title: "Christmas Update",
+        body: "Winter Orbit is here. Explore six decorated routes, earn presents, and celebrate the season.",
+      }],
       profileTitles: includeRouletteTitles(validateProfileTitles(profileTitles?.value) ?? PROFILE_TITLE_MILESTONES),
       builtinLevelOverrides: validateBuiltinLevelOverrides(builtinLevelOverrides?.value) ?? {},
       portalAssignments: validatePortalAssignments(portalAssignments?.value) ?? {},

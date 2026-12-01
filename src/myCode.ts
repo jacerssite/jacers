@@ -2108,6 +2108,7 @@ function showMenu() {
         menu.className = "menu-screen home-screen";
         menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span></div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
     const menuActions = document.createElement("nav"); menuActions.className = "menu-actions";
+    if (holidayEvent.christmasEnabled) menuActions.append(createMenuButton("Winter Orbit", enterChristmasEvent));
     menuActions.append(createMenuButton("Launch mission", showLevelMenu), createMenuButton("Customization", showCustomization), createMenuButton("Power-up shop", showShop), createMenuButton("Flight settings", showSettings));
     const accountRail = document.createElement("aside");
     accountRail.className = "account-rail";
@@ -2131,8 +2132,6 @@ function showMenu() {
     offlineOwnerButton.classList.add("offline-owner-button");
     offlineOwnerButton.setAttribute("aria-label", "Open offline owner access");
     offlineOwnerButton.hidden = true;
-    // Holiday events are entered from the Holiday updates control-center tab;
-    // do not expose a seasonal tile on the public main menu.
     menu.append(updateRail, accountRail, menuActions, secondaryActions, offlineOwnerButton);
     menu.append(createPageCounter()); document.body.replaceChildren(menu);
     if (sharedRoutesNeedRecoveryNotice) {

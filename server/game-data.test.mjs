@@ -19,6 +19,7 @@ import {
   validatePlayerProgress,
   validateRouletteTiers,
   validateUpdateLog,
+  validateHolidayEventSettings,
   MAX_UPDATE_LOG_BODY_LENGTH,
   MAX_UPDATE_LOG_BYTES,
   validateWorkshopLevel,
@@ -123,6 +124,11 @@ test("MongoDB connection configuration accepts hosted URIs and rejects local Ver
   assert.equal(getMongoDatabaseConfigurationError("postgresql://db.example.com/jacer")?.includes("mongodb://"), true);
   assert.equal(getMongoDatabaseConfigurationError("not a uri")?.includes("must be valid"), true);
   assert.equal(getMongoDatabaseConfigurationError(undefined)?.includes("DATABASE_MONGODB_URI"), true);
+});
+
+test("legacy Christmas settings default to annual auto-start while explicit opt-out is preserved", () => {
+  assert.equal(validateHolidayEventSettings({ christmasEnabled: false }).christmasAutoStart, true);
+  assert.equal(validateHolidayEventSettings({ christmasEnabled: false, christmasAutoStart: false }).christmasAutoStart, false);
 });
 
 test("Vercel's native MongoDB URI works without changing existing database precedence", () => {

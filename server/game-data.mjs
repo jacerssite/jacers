@@ -75,8 +75,8 @@ export function validateProfileTitles(value) {
 }
 export function validateHolidayEventSettings(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.christmasEnabled !== "boolean") return null;
-  // Older saved settings did not have the schedule flag; preserve them and
-  // default the optional annual schedule to off.
+  // Older saved settings did not have the schedule flag; default them to the
+  // annual season so the event remains visible without a manual migration.
   if (value.christmasAutoStart !== undefined && typeof value.christmasAutoStart !== "boolean") return null;
   const annualDate = (candidate, fallback) => {
     if (candidate === undefined) return fallback;
@@ -90,7 +90,7 @@ export function validateHolidayEventSettings(value) {
   const adventStart = annualDate(value.adventStart, "12-01");
   const adventEnd = annualDate(value.adventEnd, "12-25");
   if (!christmasSeasonStart || !christmasSeasonEnd || !adventStart || !adventEnd) return null;
-  return { christmasEnabled: value.christmasEnabled, christmasAutoStart: value.christmasAutoStart === true, christmasSeasonStart, christmasSeasonEnd, adventStart, adventEnd };
+  return { christmasEnabled: value.christmasEnabled, christmasAutoStart: value.christmasAutoStart !== false, christmasSeasonStart, christmasSeasonEnd, adventStart, adventEnd };
 }
 const defaultRarityOdds = { Common: 52, Uncommon: 27, Rare: 13, Epic: 6, Legendary: 2 };
 const defaultRewardRanges = { Common: [50, 100], Uncommon: [101, 250], Rare: [251, 500], Epic: [501, 750], Legendary: [751, 1000] };

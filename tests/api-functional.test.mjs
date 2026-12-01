@@ -229,6 +229,11 @@ test("staff leaderboard returns player IDs and concurrent best runs keep the fas
     const visibleProfile = await fetch(`${origin}/api/router?_route=players/${userId.toHexString()}`);
     assert.equal((await visibleProfile.json()).player.isOnline, true);
 
+    const initialPublicSettingsResponse = await fetch(`${origin}/api/router?_route=settings`);
+    const initialPublicSettings = await initialPublicSettingsResponse.json();
+    assert.equal(initialPublicSettings.updateLog[0]?.title, "Christmas Update");
+    assert.equal(initialPublicSettings.holidayEvent.christmasAutoStart, true);
+
     const log = [{ date: "2026-10-19", title: "Update", body: `    Intro\n\n\t- Details\n${"x".repeat(1200)}  \n` }];
     const updateLogResponse = await fetch(`${origin}/api/router?_route=settings/update-log`, {
       method: "PUT",

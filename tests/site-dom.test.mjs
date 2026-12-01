@@ -105,6 +105,27 @@ test("client normal, secret, and prestige routes match the stable server reward 
   }
 });
 
+test("home screen shows Winter Orbit and the Christmas update when the event is active", async () => {
+  const { dom, document } = await createPage({
+    "/api/settings": {
+      goldenTimeLimitMs: 60000,
+      rouletteTiers: [],
+      updateLog: [{ date: "2026-12-01", title: "Christmas Update", body: "Winter Orbit is here." }],
+      holidayEvent: { christmasEnabled: true },
+    },
+  });
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    assert.ok([...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Winter Orbit"));
+    clickButton(document, "Updates");
+    await waitFor(() => document.querySelector(".update-log-screen"), "Update log did not open");
+    assert.match(document.querySelector(".credits-updates").textContent, /Christmas Update/);
+    assert.match(document.querySelector(".credits-updates").textContent, /Winter Orbit is here/);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("an empty shared-route response preserves cached routes and warns on the home screen", async () => {
   const cachedRoute = {
     name: "Cached Observatory",
