@@ -159,7 +159,7 @@ export function createCustomization(context: CustomizationContext) {
             button.addEventListener("click", () => {
                 const skin = skins[avatar.defaultSkin];
                 setLoadout(isSkinUnlocked(skin, avatar.defaultSkin)
-                    ? { avatar: avatar.originalIndex, skin: avatar.defaultSkin, shipColor: skin.color }
+                    ? { avatar: avatar.originalIndex, skin: avatar.defaultSkin }
                     : { avatar: avatar.originalIndex });
                 refreshCustomization();
             }); return button;
