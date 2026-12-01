@@ -1,3 +1,4 @@
+// — Vslxped
 import type { ProfileTitleStyle } from "./types";
 
 const TITLE_ANIMATIONS = new Set(["pulse", "shimmer", "rainbow", "dark-matter", "star-shimmer", "comet-trail", "nebula-drift", "aurora-wave", "solar-flare", "winter-glow", "snowfall", "candy-cane"]);

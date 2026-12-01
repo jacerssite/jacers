@@ -1,3 +1,4 @@
+// — Vslxped
 import dartShipImage from "./assets/ships/dart.svg";
 import dartShipSvg from "./assets/ships/dart.svg?raw";
 import ufoShipImage from "./assets/ships/ufo.svg";

@@ -1,3 +1,4 @@
+// — Vslxped
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatNotification, FriendEntry, FriendRequest, OnlineUser } from "./types";
 import { apiRequest } from "./api";
 import { acceptFriendRequest, blockUser, declineFriendRequest, loadFriends, removeFriend } from "./friends";

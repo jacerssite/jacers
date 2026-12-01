@@ -1,3 +1,4 @@
+// — Vslxped
 import type { GameConfig, PowerupKind, ProfileTitle, Rarity, RouletteTier, WorldGameConfig } from "./types";
 
 export const TILE_WIDTH = 180;

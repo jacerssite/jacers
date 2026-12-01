@@ -14,6 +14,7 @@ dist-ssr
 .env
 .env.*
 !.env.example
+.mongodb-local/
 
 # Editor directories and files
 .vscode/*

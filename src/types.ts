@@ -1,3 +1,4 @@
+// — Vslxped
 export type Box = { x: number; y: number; width: number; height: number };
 export type Obstacle = Box & { airborne?: boolean; barrier?: boolean; block?: boolean; goalLock?: boolean; boundary?: boolean };
 export type Asteroid = { x: number; y: number; claimed: boolean; special: boolean; present?: boolean };

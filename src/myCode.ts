@@ -1,9 +1,10 @@
+// — Vslxped
 import type { Box, Obstacle, Asteroid, Hazard, Enemy, Projectile, PowerupKind, Powerup, LevelKey, Boss, MiniBoss, TrailStyle, AvatarStyle, UnflippedRouteSnapshot, Level, LevelMakerDraft, ControlAction, Rarity, CosmeticGroup, OnlineUser, OnlineLeaderboardEntry, RouletteTier, RouletteWheelPocket, UpdateLogEntry, RouletteReward, OnlineSettings, WorldGameConfig, GameConfig, ProfileTitle, CodeReward, HolidayEventSettings } from "./types";
 import { TILE_WIDTH, PORTAL_Y, PORTAL_SIZE, SECRET_LEVEL_COOLDOWN_MS, COOLDOWN_RESET_COST, CEILING_Y, FLOOR_Y, FLIPPED_WORLD_HEIGHT, SECRET_BOSS_HEIGHT, RARITY_ORDER, DEFAULT_GAME_CONFIG, DEFAULT_ROULETTE_TIERS, PROFILE_TITLES, powerupPrices, powerupLabels } from "./game-config";
 import { STARTER_SHIP_COLORS, ROULETTE_SHIP_COLORS, skins, trails, avatars, getCosmeticRarity, getTrailParticleCount, getTrailVisualClass } from "./cosmetics";
 import { levels, normalizeNonPrestigeLevels, normalizePrestigeLevels, refreshBuiltInLevelBriefings } from "./levels";
 import { ApiError, apiRequest, setApiLocalOnlyMode } from "./api";
-import { createMenuButton, createPasswordField, createTextButton, showActionDialog } from "./ui";
+import { createDiscordLink, createMenuButton, createPasswordField, createTextButton, showActionDialog } from "./ui";
 import { createShipArtMarkup, createCssShipArtMarkup } from "./ship-art";
 import { drawTrailParticles } from "./trail";
 import { createLevelMaker } from "./level-maker";
@@ -2125,7 +2126,7 @@ function showMenu() {
     updateButton.classList.add("update-log-rail-button");
     updateButton.setAttribute("aria-label", "Open update log");
     updateRail.append(updateButton);
-    const secondaryActions = document.createElement("div"); secondaryActions.className = "secondary-actions"; secondaryActions.append(createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits));
+    const secondaryActions = document.createElement("div"); secondaryActions.className = "secondary-actions"; secondaryActions.append(createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits), createDiscordLink());
     const offlineOwnerButton = createTextButton("Offline owner", showOfflineOwnerUnlock);
     offlineOwnerButton.classList.add("offline-owner-button");
     offlineOwnerButton.setAttribute("aria-label", "Open offline owner access");
@@ -2873,8 +2874,9 @@ function showCredits() {
     enterAppPage(showCredits);
     const menu = document.createElement("main"); menu.className = "menu-screen credits-screen";
     // Keep the original crew visible on a dedicated Credits page.
-    menu.innerHTML = `<p class="eyebrow">ORBIT RUN / CREDITS</p><h1>Made by <em>the crew</em></h1><p class="menu-copy">A small flight team built every route, ship, and secret.</p><section class="credits-list"><b>vslxped</b><b>Mr. Cline</b><b>riverwth (#1 sql hater)</b></section><p class="music-credit">Music: Original procedural ambience by Jacer, plus CC0 space tracks from OpenGameArt. Winter Orbit music: &ldquo;Christmas Music&rdquo; by PulseBox, Free Music Archive, CC BY-ND. Choose a soundtrack in Settings.</p>`;
-    menu.append(createTextButton("Back", showMenu));
+    menu.innerHTML = `<p class="eyebrow">ORBIT RUN / CREDITS</p><h1>Made by <em>Vslxped Studios</em></h1><p class="menu-copy">A small flight team built every route, ship, and secret.</p><section class="credits-list"><b>vslxped</b><b>Mr. Cline</b><b>riverwth (#1 sql hater)</b></section><p class="credits-signature"><b>VSLXPED — JACERS DEVELOPMENT</b><br>Made from an idea. Built with persistence.</p><p class="music-credit">Music: Original procedural ambience by Jacer, plus CC0 space tracks from OpenGameArt. Winter Orbit music: &ldquo;Christmas Music&rdquo; by PulseBox, Free Music Archive, CC BY-ND. Choose a soundtrack in Settings.</p>`;
+    const community = document.createElement("p"); community.className = "credits-community"; community.append("Join the community: ", createDiscordLink("discord.gg/mV5c2xqjZS"));
+    menu.append(community, createTextButton("Back", showMenu));
     document.body.replaceChildren(menu);
 }
 

@@ -16,6 +16,22 @@ export function createTextButton(text: string, action: () => void) {
     return button;
 }
 
+// — Vslxped
+/** Public community invite shown on the main menu and Credits page. */
+export const DISCORD_INVITE_URL = "https://discord.gg/mV5c2xqjZS";
+
+/** An external link styled like a text button; always opens in a new tab. */
+export function createDiscordLink(label = "Join our Discord") {
+    const link = document.createElement("a");
+    link.className = "text-button discord-link";
+    link.href = DISCORD_INVITE_URL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = label;
+    link.setAttribute("aria-label", `${label} (opens in a new tab)`);
+    return link;
+}
+
 export type ActionDialogOptions = {
     title: string;
     description: string;

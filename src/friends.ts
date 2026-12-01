@@ -1,3 +1,4 @@
+// — Vslxped
 import type { FriendEntry, FriendRequest } from "./types";
 import { apiRequest } from "./api";
 

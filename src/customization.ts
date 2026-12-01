@@ -1,3 +1,4 @@
+// — Vslxped
 import type { AvatarStyle, CosmeticGroup, Rarity, TrailStyle } from "./types";
 import { avatars, createRarityBadge, getCosmeticRarity, getTrailParticleCount, getTrailVisualClass, ROULETTE_SHIP_COLORS, skins, STARTER_SHIP_COLORS, trails } from "./cosmetics";
 import { createCssShipArtMarkup, createShipArtMarkup } from "./ship-art";

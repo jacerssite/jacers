@@ -1,3 +1,4 @@
+// — Vslxped
 import { validatePlayerProgress } from "./game-data.mjs";
 
 // Secret routes are replayable after their server-observable cooldown. Their

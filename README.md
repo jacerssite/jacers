@@ -1,5 +1,8 @@
 # Jacer
 
+> **VSLXPED — JACERS DEVELOPMENT**<br>
+> Made from an idea. Built with persistence.
+
 ## Online accounts and leaderboard
 
 The online leaderboard and accounts use a Node.js API and MongoDB. User passwords are stored as Argon2id password hashes, never as reversible encrypted values. Login sessions use random opaque tokens; only SHA-256 token hashes are stored in the database.

@@ -1,3 +1,4 @@
+// — Vslxped
 export class ApiError extends Error {
     readonly status: number;
 

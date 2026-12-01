@@ -1,3 +1,4 @@
+// — Vslxped
 /** Add or remove one level of indentation without disturbing other lines. */
 export function adjustIndentation(textarea: HTMLTextAreaElement, outdent = false) {
     const { value, selectionStart: start, selectionEnd: end } = textarea;

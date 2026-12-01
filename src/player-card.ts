@@ -1,3 +1,4 @@
+// — Vslxped
 import type { OnlinePlayerPresence, OnlineUser, PublicPlayerProfile } from "./types";
 import { apiRequest } from "./api";
 import { loadFriends, sendFriendRequest } from "./friends";

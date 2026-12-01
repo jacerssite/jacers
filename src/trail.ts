@@ -1,3 +1,4 @@
+// — Vslxped
 export function drawTrailParticles(
     elements: HTMLElement[],
     positions: { x: number; y: number }[],

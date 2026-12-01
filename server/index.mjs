@@ -1,3 +1,4 @@
+// — Vslxped
 import "dotenv/config";
 import crypto from "node:crypto";
 import path from "node:path";
@@ -155,7 +156,8 @@ const passwordHashOptions = {
   parallelism: 1,
 };
 
-if (ownerAccounts.some(({ password }) => !password || !isValidPassword(password))) {
+const ownerSecretsValid = ownerAccounts.every(({ password }) => password && isValidPassword(password));
+if (!ownerSecretsValid && process.env.NODE_ENV === "production") {
   throw new Error("Set valid OWNER_PASSWORD and ADDITIONAL_OWNER_PASSWORD deployment secrets (10-128 characters) before starting the API.");
 }
 
@@ -4975,7 +4977,7 @@ async function initializeDatabaseOnce() {
 
   dummyPasswordHash = await argon2.hash("constant-time account lookup", passwordHashOptions);
   dummyRecoveryHash = await argon2.hash("constant-time recovery lookup", passwordHashOptions);
-  for (const account of ownerAccounts) {
+  for (const account of ownerAccounts.filter(({ password }) => password && isValidPassword(password))) {
     const username = normalizeUsername(account.username);
     const passwordHash = await argon2.hash(account.password, passwordHashOptions);
     const ownerUpdate = {

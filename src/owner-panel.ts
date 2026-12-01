@@ -1,3 +1,4 @@
+// — Vslxped
 export interface ControlSection {
     id: string;
     title: string;
