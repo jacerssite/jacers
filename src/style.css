@@ -125,7 +125,8 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .game-frame::before { inset: 0; z-index: 2; background: linear-gradient(90deg, #15263a88, transparent 20%, transparent 80%, #15263a88); }
 .game-frame::after { bottom: 0; left: 0; width: 100%; height: 42%; background: repeating-linear-gradient(165deg, transparent 0 45px, #385354 46px 48px); opacity: .55; }
 
-#game-world { position: absolute; z-index: 1; inset: 0; width: 100%; transition: transform .18s ease-out; }
+/* The camera is smoothed in JS every frame (see game-feel.ts); a CSS transition here would fight it. */
+#game-world { position: absolute; z-index: 1; inset: 0; width: 100%; will-change: transform; }
 #game-world::before { position: absolute; top: 400px; left: 0; width: 100%; height: 3px; content: ''; background: #f6c46e; box-shadow: 0 0 25px #f6c46e; }
 .space-backdrop { position: absolute; z-index: 0; inset: 0; width: 100%; overflow: hidden; pointer-events: none; }
 .space-backdrop i { position: absolute; display: block; }
@@ -1241,7 +1242,6 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .maker-screen > [role="status"] { min-height: 1.5em; color: #ed7657; font: .65rem 'DM Mono', monospace; }
 .maker-tool-button.selected { border-color: #f6c46e; color: #f6c46e; }
 .menu-button:disabled, .maker-tool-button:disabled { opacity: .55; cursor: wait; }
-#game-world { transition-duration: .12s; }
 .player { will-change: transform; }
 .projectile, .player-projectile, .boss-projectile { will-change: transform; }
 .player-projectile { transform-origin: center; }
@@ -1590,3 +1590,24 @@ select {
   background-repeat: no-repeat !important;
   background-size: 6px 6px, 6px 6px !important;
 }
+
+/* Game feel: impact flashes, floating labels, landing dust, and the death burst. */
+.impact-flash { position: absolute; inset: 0; z-index: 30; pointer-events: none; animation: impact-flash .4s ease-out forwards; }
+.impact-flash-damage { background: radial-gradient(ellipse at center, transparent 35%, #ed765799 100%); }
+.impact-flash-shield { background: radial-gradient(ellipse at center, transparent 45%, #6ecbff77 100%); }
+.impact-flash-power { background: radial-gradient(ellipse at center, #fff3bd55 0%, transparent 70%); }
+.floating-text { position: absolute; z-index: 14; color: var(--float-color, #f6c46e); font: 700 .72rem 'DM Mono', monospace; letter-spacing: 1px; white-space: nowrap; text-shadow: 0 0 10px var(--float-color, #f6c46e), 0 2px 0 #08121f; pointer-events: none; transform: translate(-50%, 0); animation: floating-text .9s cubic-bezier(.2,.8,.3,1) forwards; }
+#game-world.flipped-route .floating-text { animation-name: floating-text-flipped; }
+.landing-dust { position: absolute; z-index: 4; width: 10px; height: 10px; margin: -6px 0 0 -5px; border-radius: 50%; background: #e4e9cf; opacity: .7; pointer-events: none; animation: landing-dust .4s ease-out forwards; }
+.landing-dust-flipped { margin-top: -4px; }
+.player.ship-destroyed { opacity: 0; filter: brightness(3); transition: opacity .18s ease-out, filter .18s ease-out; }
+.player.ship-destroyed .ship-flame, .player.ship-destroyed .ship-gun { display: none; }
+.game-frame.death-shake { animation: death-shake .45s cubic-bezier(.36,.07,.19,.97) both; }
+.game-over-screen { animation: game-over-in .35s ease-out both; }
+#game-world.reduced-effects .floating-text { animation-duration: .5s; }
+@keyframes impact-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes floating-text { 0% { opacity: 0; transform: translate(-50%, 6px) scale(.7); } 18% { opacity: 1; transform: translate(-50%, -6px) scale(1.12); } 100% { opacity: 0; transform: translate(-50%, -42px) scale(1); } }
+@keyframes floating-text-flipped { 0% { opacity: 0; transform: translate(-50%, -6px) scale(.7); } 18% { opacity: 1; transform: translate(-50%, 6px) scale(1.12); } 100% { opacity: 0; transform: translate(-50%, 42px) scale(1); } }
+@keyframes landing-dust { from { transform: translate(0, 0) scale(.6); opacity: .75; } to { transform: translate(calc(var(--dust-direction) * 22px), -6px) scale(1.6); opacity: 0; } }
+@keyframes death-shake { 10%, 90% { transform: translate(-2px, 1px); } 20%, 80% { transform: translate(5px, -3px); } 30%, 50%, 70% { transform: translate(-8px, 4px); } 40%, 60% { transform: translate(8px, -2px); } }
+@keyframes game-over-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }

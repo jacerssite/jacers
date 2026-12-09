@@ -7,6 +7,7 @@ import { ApiError, apiRequest, setApiLocalOnlyMode } from "./api";
 import { createDiscordLink, createMenuButton, createPasswordField, createTextButton, showActionDialog } from "./ui";
 import { createShipArtMarkup, createCssShipArtMarkup } from "./ship-art";
 import { drawTrailParticles } from "./trail";
+import { addShake, createShake, createShipPose, shipScale, stepCamera, stepShake, stepShipPose } from "./game-feel";
 import { createLevelMaker } from "./level-maker";
 import { createTitleBadge } from "./title-style";
 import { loadManagedUsers } from "./managed-users";
@@ -115,6 +116,17 @@ let lastFrameTimestamp = 0;
 let currentFrameScale = 1;
 let hudUpdateFrames = 0;
 let previousPlayerY = playerY;
+// Game-feel state: smoothed camera, screen shake, ship lean/squash, landing
+// detection, a short jump buffer, and the pending death-to-game-over delay.
+let cameraX = Number.NaN;
+let screenShake = createShake();
+let shakeOffset = { x: 0, y: 0 };
+let shipPose = createShipPose();
+let lastPoseX = Number.NaN;
+let wasAirborne = false;
+let peakFallSpeed = 0;
+let jumpBufferedAt = 0;
+let deathSequenceTimer: number | null = null;
 let selectedSkin = Number(localStorage.getItem("orbit-skin") ?? "0");
 let selectedTrail = Number(localStorage.getItem("orbit-trail") ?? "0");
 let selectedAvatar = Number(localStorage.getItem("orbit-avatar") ?? "0");
@@ -6732,6 +6744,7 @@ function startGame(levelIndex = currentLevel) {
     }
     buildLevel(currentLevel);
     playerX = 120; playerY = FLOOR_Y; verticalSpeed = 0; jumpCount = 0; lastJumpInputAt = 0; lastManualMovementAt = 0; projectiles = []; trailElement = []; trailPositions = []; trailDirection = 1; trailActive = false; snowfallTrailSettling = false; projectileTimer = 0; trailTimer = 0; playerShotTimer = 0; shieldCharges = 0; boostTimer = 0; rapidTimer = 0; rapidUntil = 0; rapidCannonUntil = 0; cannonTimer = 0; gameStarted = false; gameActive = true; previousPlayerY = playerY; levelStartedAt = performance.now(); elapsedMilliseconds = 0; usedAbilities = new Set<string>(); powerupUsesThisLevel = { shield: 0, boost: 0, rapid: 0, cannon: 0, star: 0 }; starPowerupActive = false; starPowerupTimer = 0; starPowerupElement = null; resetFlippedVisualState(); portalCooldownUntil = 0; lastFrameTimestamp = 0; currentFrameScale = 1; hudUpdateFrames = 0;
+    resetGameFeel();
     activeRunProof = null;
     const proofSequence = ++runProofSequence;
     if (!isLevelMakerPreview && currentOnlineUser) void requestRunProof(level.name, proofSequence);
@@ -6815,7 +6828,7 @@ function showWinScreen() {
     const reward = isChristmasLevel(level)
         ? `Holiday flight complete! You collected ${presentsCollected}/${levelAsteroids.length} presents. This route's 15-minute cooldown starts now; all presents return when it ends.`
         : `${level.secret ? "Special asteroids" : "Asteroids"} collected: ${presentsCollected}/${levelAsteroids.length}. Fleet balance: ${level.secret ? specialAsteroids : asteroidsClaimed}.`;
-    screen.innerHTML = `<p class="eyebrow">BEACON REACHED / ${levels[currentLevel].secret ? "SECRET" : `SECTOR 0${currentLevel + 1}`}</p><h1>Claim <em>complete</em></h1><p class="time-result">${formatTime(elapsedMilliseconds)}</p><p class="menu-copy">${reward}</p>`;
+    screen.innerHTML = `<p class="eyebrow">BEACON REACHED / ${levels[currentLevel].secret ? "SECRET" : `SECTOR ${String(currentLevel + 1).padStart(2, "0")}`}</p><h1>Claim <em>complete</em></h1><p class="time-result">${formatTime(elapsedMilliseconds)}</p><p class="menu-copy">${reward}</p>`;
     if (currentOnlineUser) screen.append(progressSaveStatus);
     if (level.secret) {
         if (canClaimPrestige()) screen.append(addRouteSaveAction(createMenuButton("Prestige now", showPrestigeConfirmation)));
@@ -6944,7 +6957,36 @@ function showGameOver(reason = "Your hull took a hit.") {
     if (!gameActive) return;
     playSound("lose");
     gameActive = false; chatController?.setGameActive(false); cancelAnimationFrame(animationFrame); pressedKeys.clear(); cancelPortalTransit();
+    const frame = document.querySelector<HTMLElement>(".game-frame");
+    const flippedVisual = world.classList.contains("flipped-route");
+    const shipWasFlipped = playerLabel.classList.contains("flipped");
     resetFlippedVisualState();
+    // Keep the flipped look on screen while the explosion plays.
+    world.classList.toggle("flipped-route", flippedVisual);
+    playerLabel.classList.toggle("flipped", shipWasFlipped);
+    if (deathSequenceTimer !== null) globalThis.clearTimeout(deathSequenceTimer);
+    deathSequenceTimer = null;
+    if (frame && world.isConnected && motionEffectsEnabled()) {
+        // Let the player see what happened: the hull bursts, the frame jolts,
+        // and only then does the game-over screen take over.
+        createEnemyExplosion(world, playerX + playerWidth / 2, playerY + playerHeight / 2, "#ed7657");
+        createEnemyExplosion(world, playerX + playerWidth / 2, playerY + playerHeight / 2, "#f6c46e");
+        playerLabel.classList.add("ship-destroyed");
+        trailElement.forEach((element) => { element.style.opacity = "0"; });
+        flashGameFrame("damage");
+        frame.classList.add("death-shake");
+        deathSequenceTimer = globalThis.setTimeout(() => {
+            deathSequenceTimer = null;
+            if (!gameActive && world.isConnected) renderGameOverScreen(reason);
+        }, 650);
+        return;
+    }
+    renderGameOverScreen(reason);
+}
+
+function renderGameOverScreen(reason: string) {
+    world.classList.remove("flipped-route");
+    playerLabel.classList.remove("flipped", "ship-destroyed");
     const screen = document.createElement("main");
     screen.className = "win-screen game-over-screen";
     screen.innerHTML = `<p class="eyebrow">SIGNAL LOST</p><h1>Hull <em>breach</em></h1><p class="menu-copy">${reason} The sector is still waiting.</p>`;
@@ -6966,7 +7008,7 @@ function createGameShell() {
     const hud = document.createElement("div");
     hud.className = "hud";
     claimLabel.textContent = `${levelAsteroids.filter((item) => item.claimed).length} / ${levelAsteroids.length}`;
-    levelLabel.textContent = isChristmasLevel(levels[currentLevel]) ? "CHRISTMAS" : `SECTOR 0${currentLevel + 1}`;
+    levelLabel.textContent = getSectorLabel();
     hud.innerHTML = `<span class="hud-label">CLAIMS</span>`;
     areaLabel.className = "area-hud";
     areaLabel.textContent = `AREA / ${isChristmasLevel(levels[currentLevel]) ? "CHRISTMAS ORBIT" : isFlippedPlanetLevel() ? "PRESTIGE ORBIT" : "NORMAL ORBIT"}`;
@@ -7317,7 +7359,7 @@ function handleKeyDown(event: KeyboardEvent) {
         switchPlanet();
         return;
     }
-    if (controlKeysFor("restart").includes(key) && !gameActive && document.querySelector(".game-over-screen")) {
+    if (controlKeysFor("restart").includes(key) && !gameActive && (deathSequenceTimer !== null || document.querySelector(".game-over-screen"))) {
         event.preventDefault();
         startGame(currentLevel);
         return;
@@ -7458,7 +7500,9 @@ function jump() {
         if (secretBossRoomActive && jumpCount < 2) { jumpCount++; verticalSpeed = jumpPower; trailActive = true; trailPositions = []; }
         return;
     }
-    if (jumpCount >= 2) return;
+    if (jumpCount >= 2) { jumpBufferedAt = now; return; }
+    jumpBufferedAt = 0;
+    if (motionEffectsEnabled()) shipPose.squash = jumpCount === 0 ? -0.22 : -0.3;
     const wasInFlipZone = isInGravityZone();
     if (jumpCount === 1) usedAbilities.add("double-jump");
     jumpCount++;
@@ -7542,7 +7586,11 @@ function startGameLoop(timestamp = performance.now()) {
     applyGravityPull(currentFrameScale);
     if (shipFlipped && !inGravity && !inFlippedRoute) shipFlipped = false;
     playerLabel.classList.toggle("flipped", shipFlipped);
-    if (gameStarted) { elapsedMilliseconds = performance.now() - levelStartedAt; timerLabel.textContent = formatTime(elapsedMilliseconds); }
+    if (gameStarted) {
+        elapsedMilliseconds = performance.now() - levelStartedAt;
+        const timerText = formatTime(elapsedMilliseconds);
+        if (timerLabel.textContent !== timerText) timerLabel.textContent = timerText;
+    }
     const gravityForce = getGravityForce();
     verticalSpeed += (shipFlipped ? -1 : 1) * (inGravity ? gravityForce * 1.55 : gravityForce) * currentFrameScale;
     const nextY = playerY + verticalSpeed * currentFrameScale;
@@ -7598,10 +7646,11 @@ function startGameLoop(timestamp = performance.now()) {
     const shouldTrail = trailActive && jumpCount > 0 && airborne;
     if (shouldTrail && trailTimer >= 2) { trailTimer = 0; createTrail(true); }
     updateTrail(shouldTrail);
-    updateProjectiles(); updatePlayerPosition();
+    updateProjectiles(); stepGameFeel(); updatePlayerPosition();
     hudUpdateFrames += currentFrameScale;
     if (hudUpdateFrames >= 6) { hudUpdateFrames = 0; updatePowerupHud(); }
     checkCollisions();
+    detectLanding();
 }
 
 function updateMouseAim(event: PointerEvent) {
@@ -7613,7 +7662,9 @@ function updateMouseAim(event: PointerEvent) {
     updateGunAim();
 }
 function getMouseAimWorldPosition() {
-    const cameraOffset = secretBossRoomActive ? 0 : Math.max(0, playerX - 180);
+    // Aim against the camera that is actually on screen, not the target the
+    // smoothed camera is still easing toward.
+    const cameraOffset = secretBossRoomActive ? 0 : Number.isFinite(cameraX) ? cameraX : Math.max(0, playerX - 180);
     return { x: mouseAim.x + cameraOffset, y: mouseAim.y };
 }
 function updateGunAim() {
@@ -7625,10 +7676,132 @@ function updateGunAim() {
     if (gun) gun.style.transform = `rotate(${angle - (shipFlipped ? Math.PI : 0)}rad)`;
 }
 function updatePlayerPosition() {
-    playerLabel.style.transform = `translate(${playerX}px, ${playerY}px) rotate(${shipFlipped ? 180 : 0}deg)`;
-    world.style.transform = `translateX(${-Math.max(0, playerX - 180)}px)`;
-    levelLabel.textContent = `SECTOR 0${currentLevel + 1}`;
+    const scale = shipScale(shipPose);
+    // Squash/stretch scales around the ship's center; shift it so the hull
+    // stays planted on whichever surface (floor or ceiling) it rests on.
+    const plantOffset = (1 - scale.y) * (playerHeight / 2) * (shipFlipped ? -1 : 1);
+    const rotation = (shipFlipped ? 180 : 0) + shipPose.tilt;
+    playerLabel.style.transform = `translate(${playerX}px, ${playerY + plantOffset}px) rotate(${rotation.toFixed(2)}deg) scale(${scale.x.toFixed(3)}, ${scale.y.toFixed(3)})`;
+    const cameraTarget = Math.max(0, playerX - 180);
+    const snapDistance = world.parentElement?.clientWidth || 900;
+    cameraX = Number.isFinite(cameraX) ? cameraX : cameraTarget;
+    if (Math.abs(cameraTarget - cameraX) > snapDistance) cameraX = cameraTarget;
+    world.style.transform = `translate3d(${(-cameraX + shakeOffset.x).toFixed(2)}px, ${shakeOffset.y.toFixed(2)}px, 0)`;
     updateGunAim();
+}
+
+function getSectorLabel() {
+    const level = levels[currentLevel];
+    if (isChristmasLevel(level)) return "CHRISTMAS";
+    if (level?.secret) return "SECRET SECTOR";
+    return `SECTOR ${String(currentLevel + 1).padStart(2, "0")}`;
+}
+
+function motionEffectsEnabled() {
+    return !reducedEffects && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+function resetGameFeel() {
+    if (deathSequenceTimer !== null) { globalThis.clearTimeout(deathSequenceTimer); deathSequenceTimer = null; }
+    cameraX = Number.NaN;
+    screenShake = createShake();
+    shakeOffset = { x: 0, y: 0 };
+    shipPose = createShipPose();
+    lastPoseX = Number.NaN;
+    wasAirborne = false;
+    peakFallSpeed = 0;
+    jumpBufferedAt = 0;
+}
+
+/** Advance camera, shake, and ship pose once per game-loop frame. */
+function stepGameFeel() {
+    const frameVelocityX = Number.isFinite(lastPoseX) ? (playerX - lastPoseX) / Math.max(0.25, currentFrameScale) : 0;
+    lastPoseX = playerX;
+    // Teleports (portals, knockback) are not movement; do not lean into them.
+    stepShipPose(shipPose, Math.abs(frameVelocityX) > 30 ? 0 : frameVelocityX, currentFrameScale);
+    const snapDistance = world.parentElement?.clientWidth || 900;
+    cameraX = stepCamera(cameraX, Math.max(0, playerX - 180), currentFrameScale, snapDistance);
+    shakeOffset = motionEffectsEnabled() ? stepShake(screenShake, currentFrameScale) : { x: 0, y: 0 };
+}
+
+/** Called after collisions resolve: squash and kick up dust on a real landing. */
+function detectLanding() {
+    if (!gameActive) return;
+    const grounded = verticalSpeed === 0 && jumpCount === 0;
+    if (!grounded) {
+        wasAirborne = true;
+        peakFallSpeed = Math.max(peakFallSpeed, Math.abs(verticalSpeed));
+        return;
+    }
+    if (!wasAirborne) return;
+    const impact = peakFallSpeed;
+    wasAirborne = false;
+    peakFallSpeed = 0;
+    if (jumpBufferedAt && performance.now() - jumpBufferedAt < 140) {
+        // A jump pressed just before touching down fires on landing instead
+        // of being swallowed, which makes chained jumps feel responsive.
+        jumpBufferedAt = 0;
+        lastJumpInputAt = 0;
+        jump();
+        return;
+    }
+    jumpBufferedAt = 0;
+    if (impact < 6 || !motionEffectsEnabled()) return;
+    shipPose.squash = Math.min(0.32, impact / 55);
+    spawnLandingDust(playerX + playerWidth / 2, shipFlipped ? playerY : playerY + playerHeight);
+}
+
+function addScreenShake(amount: number) {
+    if (motionEffectsEnabled()) addShake(screenShake, amount);
+}
+
+function flashGameFrame(kind: "damage" | "shield" | "power") {
+    const frame = document.querySelector(".game-frame");
+    if (!frame) return;
+    frame.querySelector(".impact-flash")?.remove();
+    const flash = document.createElement("div");
+    flash.className = `impact-flash impact-flash-${kind}`;
+    flash.setAttribute("aria-hidden", "true");
+    frame.append(flash);
+    globalThis.setTimeout(() => flash.remove(), 420);
+}
+
+function spawnFloatingText(x: number, y: number, text: string, color = "#f6c46e") {
+    const label = document.createElement("span");
+    label.className = "floating-text";
+    label.textContent = text;
+    label.style.left = `${x}px`;
+    label.style.top = `${y}px`;
+    label.style.setProperty("--float-color", color);
+    label.setAttribute("aria-hidden", "true");
+    world.append(label);
+    globalThis.setTimeout(() => label.remove(), reducedEffects ? 500 : 900);
+}
+
+function spawnLandingDust(x: number, y: number) {
+    [-1, 1].forEach((side) => {
+        const puff = document.createElement("i");
+        puff.className = `landing-dust${shipFlipped ? " landing-dust-flipped" : ""}`;
+        puff.style.left = `${x}px`;
+        puff.style.top = `${y}px`;
+        puff.style.setProperty("--dust-direction", String(side));
+        world.append(puff);
+        globalThis.setTimeout(() => puff.remove(), 420);
+    });
+}
+
+function absorbHitEffects() {
+    flashGameFrame("shield");
+    addScreenShake(0.45);
+    spawnFloatingText(playerX + playerWidth / 2, playerY - 12, shieldCharges > 0 ? `SHIELD x${shieldCharges}` : "SHIELD BROKE", "#6ecbff");
+}
+
+/** Shared effects for any enemy that gets destroyed. */
+function celebrateKill(x: number, y: number, color: string, label: string, shake = 0.35) {
+    recordKill("enemy");
+    createEnemyExplosion(world, x, y, color);
+    addScreenShake(shake);
+    spawnFloatingText(x, y - 30, label, color);
 }
 function shoot() {
     const rapidCannonReady = rapidCannonUntil > performance.now();
@@ -7736,9 +7909,8 @@ function updateProjectiles() {
             const enemy = secretBossRoomActive ? undefined : levelEnemies.find((item) => !item.defeated && intersects(box, { x: item.x, y: item.y, width: 48, height: 48 }));
             if (enemy) {
                 enemy.defeated = true;
-                recordKill("enemy");
                 document.querySelectorAll(".enemy")[levelEnemies.indexOf(enemy)]?.classList.add("defeated");
-                createEnemyExplosion(world, enemy.x + 24, enemy.y + 24);
+                celebrateKill(enemy.x + 24, enemy.y + 24, "#f6c46e", "SENTRY DOWN", 0.3);
                 projectile.element.remove();
                 statusLabel.textContent = "Cannon hit. Sentry disabled.";
                 return false;
@@ -7749,9 +7921,8 @@ function updateProjectiles() {
                 projectile.element.remove();
                 if (miniBoss.health <= 0) {
                     miniBoss.defeated = true;
-                    recordKill("enemy");
                     document.querySelectorAll(".mini-boss")[levelMiniBosses.indexOf(miniBoss)]?.classList.add("defeated");
-                    createEnemyExplosion(world, miniBoss.x + 35, miniBoss.y + 35, "#b991ff");
+                    celebrateKill(miniBoss.x + 35, miniBoss.y + 35, "#b991ff", "KNIGHT DOWN", 0.5);
                     statusLabel.textContent = "Cannon fire shattered the mini-boss.";
                 } else statusLabel.textContent = `Cannon hit. ${miniBoss.health} hit remaining.`;
                 return false;
@@ -7770,7 +7941,7 @@ function updateProjectiles() {
             projectile.element.remove();
             if (isStarInvincible()) return false;
             if (shieldCharges > 0) {
-                shieldCharges--;
+                shieldCharges--; absorbHitEffects();
                 statusLabel.textContent = "Shield absorbed the impact.";
                 return false;
             }
@@ -7838,8 +8009,8 @@ function checkCollisions() {
             updatePlayerPosition();
         }
     });
-    levelHazards.forEach((hazard) => { if (!isStarInvincible() && hazard.kind === "spikes" && intersects(playerBox(), hazard)) { if (shieldCharges > 0) { shieldCharges--; playerY = 300; statusLabel.textContent = "Shield absorbed the spike hit."; } else showGameOver("The spike belt caught your ship."); } });
-    levelPowerups.forEach((powerup, index) => { if (!powerup.collected && intersects(playerBox(), { x: powerup.x, y: powerup.y, width: 38, height: 38 }) && canActivatePowerup(powerup.kind)) { powerup.collected = true; activatePowerup(powerup.kind); document.querySelectorAll(".powerup")[index]?.classList.add("collected"); } });
+    levelHazards.forEach((hazard) => { if (!isStarInvincible() && hazard.kind === "spikes" && intersects(playerBox(), hazard)) { if (shieldCharges > 0) { shieldCharges--; absorbHitEffects(); playerY = 300; statusLabel.textContent = "Shield absorbed the spike hit."; } else showGameOver("The spike belt caught your ship."); } });
+    levelPowerups.forEach((powerup, index) => { if (!powerup.collected && intersects(playerBox(), { x: powerup.x, y: powerup.y, width: 38, height: 38 }) && canActivatePowerup(powerup.kind)) { powerup.collected = true; activatePowerup(powerup.kind); spawnFloatingText(powerup.x + 19, powerup.y - 8, powerupLabels[powerup.kind].toUpperCase(), "#a7e0bc"); document.querySelectorAll(".powerup")[index]?.classList.add("collected"); } });
     
     const secretPortals = getActiveSecretPortals(levels[currentLevel]);
     if (!portalTravelInProgress && performance.now() >= portalCooldownUntil) {
@@ -7893,8 +8064,7 @@ if (portalTravelInProgress) return;
         const touchingEnemy = intersects(playerBox(), enemyBox);
         if (touchingEnemy && isStarContactDamageActive()) {
             enemy.defeated = true;
-            recordKill("enemy");
-            createEnemyExplosion(world, enemy.x + 24, enemy.y + 24);
+            celebrateKill(enemy.x + 24, enemy.y + 24, "#f6c46e", "SENTRY DOWN", 0.3);
             document.querySelectorAll(".enemy")[index]?.classList.add("defeated");
             statusLabel.textContent = "Rainbow Star contact hit. Sentry disabled.";
             return;
@@ -7904,8 +8074,7 @@ if (portalTravelInProgress) return;
             : verticalSpeed >= 0 && previousPlayerY + playerHitboxInsetY + playerHitboxHeight <= enemy.y + 15);
         if (landedOnHead) {
             enemy.defeated = true;
-            recordKill("enemy");
-            createEnemyExplosion(world, enemy.x + 24, enemy.y + 24);
+            celebrateKill(enemy.x + 24, enemy.y + 24, "#f6c46e", "STOMP!", 0.4);
             playerY = shipFlipped ? enemy.y + enemyBox.height - playerHitboxInsetY : enemy.y - playerHitboxInsetY - playerHitboxHeight;
             verticalSpeed = shipFlipped ? Math.abs(jumpPower) * 0.58 : jumpPower * 0.58;
             jumpCount = 1;
@@ -7915,7 +8084,7 @@ if (portalTravelInProgress) return;
             document.querySelectorAll(".enemy")[index]?.classList.add("defeated");
         } else if (touchingEnemy) {
             if (isStarInvincible()) { playerX = Math.max(20, enemy.x - playerHitboxInsetX - playerHitboxWidth - 8); statusLabel.textContent = "Rainbow Star absorbed the sentry impact."; }
-            else if (shieldCharges > 0) { shieldCharges--; playerX = enemy.x - playerHitboxInsetX - playerHitboxWidth - 8; statusLabel.textContent = "Shield absorbed the sentry impact."; }
+            else if (shieldCharges > 0) { shieldCharges--; absorbHitEffects(); playerX = enemy.x - playerHitboxInsetX - playerHitboxWidth - 8; statusLabel.textContent = "Shield absorbed the sentry impact."; }
             else showGameOver("You hit a sentry head-on.");
         }
     });
@@ -7925,9 +8094,8 @@ if (portalTravelInProgress) return;
         const touching = intersects(playerBox(), miniBox);
         if (touching && isStarContactDamageActive()) {
             miniBoss.defeated = true;
-            recordKill("enemy");
             document.querySelectorAll(".mini-boss")[index]?.classList.add("defeated");
-            createEnemyExplosion(world, miniBoss.x + 35, miniBoss.y + 35, "#b991ff");
+            celebrateKill(miniBoss.x + 35, miniBoss.y + 35, "#b991ff", "KNIGHT DOWN", 0.5);
             statusLabel.textContent = "Rainbow Star contact hit. Dark Knight shattered.";
             return;
         }
@@ -7943,18 +8111,18 @@ if (portalTravelInProgress) return;
             globalThis.setTimeout(() => playerLabel.classList.remove("ground-pound"), 180);
             document.querySelectorAll(".mini-boss")[index]?.classList.add("hit");
             globalThis.setTimeout(() => document.querySelectorAll(".mini-boss")[index]?.classList.remove("hit"), 180);
+            addScreenShake(0.3);
             if (miniBoss.health <= 0) {
                 miniBoss.defeated = true;
-                recordKill("enemy");
                 document.querySelectorAll(".mini-boss")[index]?.classList.add("defeated");
-                createEnemyExplosion(world, miniBoss.x + 35, miniBoss.y + 35, "#b991ff");
+                celebrateKill(miniBoss.x + 35, miniBoss.y + 35, "#b991ff", "KNIGHT DOWN", 0.55);
                 statusLabel.textContent = inFlippedRoute ? "Dark Knight crushed. Ground pound supremacy!" : "Dark Knight shattered. The route is clear.";
             } else {
                 statusLabel.textContent = inFlippedRoute ? `Dark Knight staggered. ${miniBoss.health} hit remaining.` : `Dark Knight damaged. ${miniBoss.health} hit remaining.`;
             }
         } else if (touching) {
             if (isStarInvincible()) { playerX = Math.max(20, miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8); statusLabel.textContent = "Rainbow Star absorbed the mini-boss impact."; }
-            else if (shieldCharges > 0) { shieldCharges--; playerX = miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8; statusLabel.textContent = "Shield absorbed the mini-boss impact."; }
+            else if (shieldCharges > 0) { shieldCharges--; absorbHitEffects(); playerX = miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8; statusLabel.textContent = "Shield absorbed the mini-boss impact."; }
             else showGameOver("A Dark Knight slammed into your hull.");
         }
     });
@@ -7982,6 +8150,7 @@ if (portalTravelInProgress) return;
             ? "Asteroid secured. Banking the verified reward..."
             : asteroid.present ? "Present secured for the winter wheel." : asteroid.special ? "Special asteroid secured. Spend it in the roll wheel." : "Asteroid claimed. This one is secured permanently.";
         document.querySelectorAll(".asteroid")[index]?.classList.add("claimed");
+        spawnFloatingText(asteroid.x, asteroid.y - 30, asteroid.present ? "+1 PRESENT" : asteroid.special ? "+1 SPECIAL" : "+1", asteroid.special || asteroid.present ? "#f58bff" : "#f6c46e");
     } });
     if (boss && playerX > boss.x - 120 && !boss.defeated) {
         if (isStarContactDamageActive()) {
@@ -8074,7 +8243,7 @@ function updatePowerupHud() {
     }); 
     playerLabel.classList.toggle("shielded", shieldCharges > 0); 
 }
-function damageBoss() { if (!boss || boss.defeated) return; boss.health--; bossLabel.textContent = `TITAN ${boss.health}/${boss.maxHealth}`; const bossElement = document.querySelector(".boss"); bossElement?.classList.add("hit"); globalThis.setTimeout(() => bossElement?.classList.remove("hit"), 180); if (boss.health <= 0) { boss.defeated = true; recordKill("boss"); bossElement?.classList.add("defeated"); createEnemyExplosion(world, boss.x + 64, boss.y + 75, "#ed7657"); statusLabel.textContent = "Titan Core shattered. Reach the beacon for your reward."; } }
+function damageBoss() { if (!boss || boss.defeated) return; boss.health--; bossLabel.textContent = `TITAN ${boss.health}/${boss.maxHealth}`; const bossElement = document.querySelector(".boss"); bossElement?.classList.add("hit"); globalThis.setTimeout(() => bossElement?.classList.remove("hit"), 180); addScreenShake(0.28); if (boss.health <= 0) { boss.defeated = true; recordKill("boss"); bossElement?.classList.add("defeated"); createEnemyExplosion(world, boss.x + 64, boss.y + 75, "#ed7657"); addScreenShake(1); flashGameFrame("power"); spawnFloatingText(boss.x + 64, boss.y, "TITAN DOWN", "#ed7657"); statusLabel.textContent = "Titan Core shattered. Reach the beacon for your reward."; } }
 
 function isNormalLevel(level: Level) { return !level.holiday && !level.secret && !level.prestige && !level.customId && !level.localOnly; }
 function getNormalLevelIndices() { return levels.flatMap((level, index) => isNormalLevel(level) ? [index] : []); }

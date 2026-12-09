@@ -1544,3 +1544,46 @@ test("owners can edit built-in routes without shrinking their original route", a
     dom.window.close();
   }
 });
+
+test("missions keep their sector label, smooth the camera, and play a death burst before game over", async () => {
+  const { dom, document, window, errors } = await createPage();
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    clickButton(document, "Launch mission");
+    document.querySelector(".level-button:not([disabled])").click();
+    await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
+    const world = document.querySelector("#game-world");
+    const player = document.querySelector(".player");
+    const levelLabel = [...document.querySelectorAll(".hud span")].find((item) => /SECTOR/.test(item.textContent));
+    assert.equal(levelLabel?.textContent, "SECTOR 01");
+    await delay(60);
+    assert.equal(levelLabel.textContent, "SECTOR 01", "the game loop must not rewrite the sector label");
+    assert.match(world.style.transform, /^translate3d\(/);
+    assert.match(player.style.transform, /^translate\(-?[\d.]+px, -?[\d.]+px\) rotate\(-?[\d.]+deg\) scale\(/);
+
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "Space", key: " " }));
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "Space", key: " " }));
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const groundY = readY();
+    await waitFor(() => readY() < groundY - 20, "Jumping did not lift the ship");
+
+    const readCamera = () => Number(world.style.transform.match(/translate3d\((-?[\d.]+)px/)?.[1]);
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight" }));
+    await waitFor(() => readCamera() < -20 || document.querySelector(".ship-destroyed, .game-over-screen"), "Moving right did not scroll the camera", 4000);
+    const ended = () => document.querySelector(".ship-destroyed, .game-over-screen, .win-screen");
+    for (let hop = 0; hop < 60 && !ended(); hop++) {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "Space", key: " " }));
+      window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "Space", key: " " }));
+      await delay(300);
+    }
+    assert.ok(ended(), "The run did not end");
+    if (document.querySelector(".ship-destroyed")) {
+      assert.ok(!document.querySelector(".game-over-screen"), "game over waits for the death burst");
+      await waitFor(() => document.querySelector(".game-over-screen"), "Game over did not follow the death burst", 2000);
+    }
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "ArrowRight", key: "ArrowRight" }));
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
