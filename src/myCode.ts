@@ -18,6 +18,7 @@ import { createControlNavigation, type ControlSection } from "./owner-panel";
 import { createRouletteFields } from "./roulette-editor";
 import { createChat } from "./chat";
 import { acceptFriendRequest, blockUser, declineFriendRequest, loadBlockedUsers, loadFriends, removeFriend, unblockUser } from "./friends";
+import { createFriendsPanel } from "./friends-panel";
 
 const playerLabel = document.createElement("div");
 const world = document.createElement("main");
@@ -427,11 +428,11 @@ const showLeaderboard = () => {
     enterAppPage(showLeaderboard);
     leaderboardController.showLeaderboard();
 };
-const showLeaderboardPlayerProfile = (playerId: string, returnTo: () => void = showLeaderboard) => {
-    const page = () => showLeaderboardPlayerProfile(playerId, returnTo);
+const showLeaderboardPlayerProfile = (playerId: string, returnTo: () => void = showLeaderboard, backLabel?: string) => {
+    const page = () => showLeaderboardPlayerProfile(playerId, returnTo, backLabel);
     enterAppPage(page);
     void sendPresenceHeartbeat();
-    void leaderboardController.showLeaderboardPlayerProfile(playerId, returnTo);
+    void leaderboardController.showLeaderboardPlayerProfile(playerId, returnTo, backLabel);
 };
 const { getRoleBadge, formatAbilityName } = leaderboardController;
 
@@ -3503,13 +3504,24 @@ function showAccount(initialMessage = "") {
                     data.outgoing.forEach((request) => { const row = document.createElement("article"); row.className = "account-inbox-row"; const label = document.createElement("span"); label.textContent = `${request.username} · waiting`; const cancel = createTextButton("Cancel", async () => { await removeFriend(request.userId); await drawInbox(); }); row.append(label, cancel); inboxContent.append(row); });
                 } catch (error) { inboxContent.textContent = error instanceof Error ? error.message : "Could not load friend requests."; }
             };
+            const friendsPanel = createFriendsPanel({
+                roleLabel,
+                showProfile: (userId) => void showLeaderboardPlayerProfile(userId, () => { localStorage.setItem("orbit-account-tab", "friends"); showAccount(); }, "Back to friends"),
+                onPendingChange: (pending) => { pendingFriendRequests = pending; updateOwnerAccountIndicator(); },
+            });
+            const friendsSectionPanel = document.createElement("section");
+            friendsSectionPanel.className = "account-settings-category";
+            friendsSectionPanel.dataset.controlSection = "friends";
+            friendsSectionPanel.hidden = true;
+            friendsSectionPanel.append(friendsPanel.element);
             const accountSections: ControlSection[] = [
                 { id: "overview", title: "Pilot overview", group: "Player settings", description: "See your current progress, route completion, and prestige status at a glance.", panel: overviewPanel },
                 { id: "loadout", title: "Items & loadout", group: "Player settings", description: "Review your inventory and the ship cosmetics currently equipped.", panel: loadoutPanel },
+                { id: "friends", title: "Friends", group: "Social", description: "Search for pilots by username to add them, check their profile, unfriend them, or block them.", panel: friendsSectionPanel },
+                { id: "inbox", title: pendingFriendRequests ? `Inbox (${pendingFriendRequests})` : "Inbox", group: "Social", description: "Friend requests sent to you, and requests you have sent.", panel: inboxPanel },
+                { id: "blocked", title: "Blocked players", group: "Social", description: "Manage players you have blocked. Blocks hide each other’s global chat, online status, messages, and friend requests.", panel: blockedPanel },
                 { id: "profile", title: "Profile", group: "Account", description: "Change your display name, online visibility, and earned pilot title.", panel: profilePanel },
                 { id: "security", title: "Security", group: "Account", description: "Change your password or create a recovery code for this account.", panel: securityPanel },
-                { id: "inbox", title: pendingFriendRequests ? `Inbox (${pendingFriendRequests})` : "Inbox", group: "Account", description: "Friend requests sent to you, and requests you have sent.", panel: inboxPanel },
-                { id: "blocked", title: "Blocked players", group: "Account", description: "Manage players you have blocked. Blocks hide each other’s global chat, online status, messages, and friend requests.", panel: blockedPanel },
             ];
             const accountContent = document.createElement("div");
             accountContent.className = "account-settings-content";
@@ -3534,6 +3546,7 @@ function showAccount(initialMessage = "") {
                 accountDescription.textContent = selected.description;
                 accountNavigation.select(id);
                 localStorage.setItem("orbit-account-tab", id);
+                if (id === "friends") void friendsPanel.refresh();
                 if (id === "inbox") void drawInbox();
                 if (id === "blocked") void drawBlocked();
             }
