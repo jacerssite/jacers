@@ -56,7 +56,11 @@ const presenceActiveWindowMs = 30 * 1000;
 const recoveryLockMs = 24 * 60 * 60 * 1000;
 const humanChallengeTtlMs = 10 * 60 * 1000;
 const humanChallengeMinAgeMs = 1200;
-const humanChallengeSecret = process.env.HUMAN_CHALLENGE_SECRET || ownerAccounts.map(({ password }) => password ?? "").join("|");
+// Without an explicit secret, derive one that also depends on the database connection string, so knowing the
+// owner passwords alone is not enough to forge human-check tokens.
+const humanChallengeSecret = process.env.HUMAN_CHALLENGE_SECRET || crypto.createHash("sha256")
+  .update(["jacers-human-challenge-v2", getMongoDatabaseConnectionString(process.env) ?? "", ...ownerAccounts.map(({ password }) => password ?? "")].join("\u0000"))
+  .digest("base64url");
 // A signed challenge must also be single-use, otherwise one solved prompt can
 // be replayed to create a batch of accounts.
 const usedHumanChallenges = new Map();
@@ -465,7 +469,9 @@ function verifyHumanChallenge(value) {
   if (!encoded || !suppliedSignature || encoded.length > 2048 || suppliedSignature.length > 128) return false;
   let expectedSignature;
   try { expectedSignature = crypto.createHmac("sha256", humanChallengeSecret).update(encoded).digest("base64url"); } catch { return false; }
-  if (suppliedSignature !== expectedSignature) return false;
+  const suppliedBytes = Buffer.from(suppliedSignature);
+  const expectedBytes = Buffer.from(expectedSignature);
+  if (suppliedBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(suppliedBytes, expectedBytes)) return false;
   let payload;
   try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { return false; }
   // Accept previously issued math challenges during a rolling deployment.
