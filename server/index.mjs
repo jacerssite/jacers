@@ -261,6 +261,13 @@ const friendRequestLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many friend requests. Wait a few minutes and try again." },
 });
+const playerSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 40,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Searching too quickly. Wait a moment and try again." },
+});
 const chatMessageLimiter = rateLimit({
   windowMs: 10 * 1000,
   limit: 5,
@@ -2343,6 +2350,54 @@ app.patch("/api/account/profile", requireSameOrigin, requireUser, async (req, re
       throw error;
     }
     res.json({ user: { username: username.display }, usernameChangedAt: now.toISOString() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Username search for the Friends tab. This is registered before
+// /api/players/:id so "search" is never read as a player id. Players who blocked
+// the viewer never appear; players the viewer blocked do, so they can be unblocked.
+app.get("/api/players/search", playerSearchLimiter, requireUser, async (req, res, next) => {
+  try {
+    noStore(res);
+    const query = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+    if (!/^[a-z0-9_]{2,20}$/.test(query)) return res.status(400).json({ error: "Type at least 2 letters, numbers, or underscores to search." });
+    const db = await getDatabase();
+    const blocks = db.collection("user_blocks");
+    const [blockedMeRows, blockedByMeRows] = typeof blocks.find === "function"
+      ? await Promise.all([
+        blocks.find({ blockedId: req.user.id }).toArray(),
+        blocks.find({ blockerId: req.user.id }).toArray(),
+      ])
+      : [[], []];
+    const blockedMe = blockedMeRows.map((row) => userIdString(row.blockerId));
+    const blockedByMe = new Set(blockedByMeRows.map((row) => userIdString(row.blockedId)));
+    const excludedIds = [req.user.id, ...blockedMe.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id))];
+    const found = typeof db.collection("users").find === "function"
+      ? await db.collection("users").find({
+        _id: { $nin: excludedIds },
+        usernameNormalized: { $regex: `^${query}` },
+        role: { $in: USER_ROLES },
+        banned: { $ne: true },
+      }, { projection: { username: 1, role: 1, usernameNormalized: 1, allowFriendRequests: 1 } }).sort({ usernameNormalized: 1 }).limit(12).toArray()
+      : [];
+    const friendships = db.collection("friendships");
+    const rows = found.length && typeof friendships.find === "function"
+      ? await friendships.find({ pairKey: { $in: found.map((user) => friendPairKey(req.user.id, user._id)) } }).toArray()
+      : [];
+    const rowsByPair = new Map(rows.map((row) => [row.pairKey, row]));
+    res.json({
+      players: found.map((user) => {
+        const id = userIdString(user._id);
+        const row = rowsByPair.get(friendPairKey(req.user.id, user._id));
+        let relation = "none";
+        if (blockedByMe.has(id)) relation = "blocked";
+        else if (row?.status === "accepted") relation = "friends";
+        else if (row?.status === "pending") relation = userIdString(row.requestedBy) === userIdString(req.user.id) ? "outgoing" : "incoming";
+        return { id, username: user.username, role: user.role, relation, canRequest: user.allowFriendRequests !== false };
+      }),
+    });
   } catch (error) {
     next(error);
   }

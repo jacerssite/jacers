@@ -3,7 +3,7 @@ import type { OnlineLeaderboardEntry, OnlinePlayerPresence, OnlineSettings, Onli
 import { apiRequest } from "./api";
 import { levels } from "./levels";
 import { createTextButton, showActionDialog } from "./ui";
-import { loadFriends, sendFriendRequest } from "./friends";
+import { acceptFriendRequest, blockUser, declineFriendRequest, loadBlockedUsers, loadFriends, removeFriend, sendFriendRequest, unblockUser } from "./friends";
 import { attachPlayerCard } from "./player-card";
 import { createTitleBadge } from "./title-style";
 
@@ -186,7 +186,7 @@ export function createLeaderboard(context: LeaderboardContext) {
         return role === "owner" ? "★" : role === "developer" ? "D" : role === "admin" ? "A" : role === "moderator" ? "M" : role === "level-maker" ? "L" : role === "tester" ? "T" : "";
     }
 
-    async function showLeaderboardPlayerProfile(playerId: string, returnTo: () => void) {
+    async function showLeaderboardPlayerProfile(playerId: string, returnTo: () => void, backLabel = "Back to leaderboard") {
         const menu = document.createElement("main");
         menu.className = "menu-screen account-screen";
         menu.innerHTML = `<p class="eyebrow">FLIGHT DATA / PILOT PROFILE</p><h1>Player <em>profile</em></h1>`;
@@ -194,7 +194,7 @@ export function createLeaderboard(context: LeaderboardContext) {
         status.className = "online-service-status";
         status.setAttribute("role", "status");
         status.textContent = "Loading pilot profile...";
-        const back = createTextButton("Back to leaderboard", returnTo);
+        const back = createTextButton(backLabel, returnTo);
         menu.append(status, back);
         document.body.replaceChildren(menu);
         try {
@@ -257,17 +257,61 @@ export function createLeaderboard(context: LeaderboardContext) {
             } else {
                 const friendButton = createTextButton("Add friend", async () => {
                     friendButton.disabled = true;
-                    try { const result = await sendFriendRequest(player.id); friendButton.textContent = result.status === "accepted" ? "Friends" : "Request sent"; }
-                    catch (error) { friendButton.disabled = false; friendButton.textContent = error instanceof Error ? error.message : "Could not add friend."; }
+                    try {
+                        const result = await sendFriendRequest(player.id);
+                        friendButton.textContent = result.status === "accepted" ? "Friends" : "Request sent";
+                        void refreshRelationship();
+                    } catch (error) { friendButton.disabled = false; friendButton.textContent = error instanceof Error ? error.message : "Could not add friend."; }
                 });
-                if (player.username.toLowerCase() !== currentUserName()?.toLowerCase()) {
-                    friendAction.append(friendButton);
-                    void loadFriends().then((friends) => {
+                const extras = document.createElement("span");
+                extras.className = "profile-friend-extra";
+                // Extra actions (unfriend, accept, block...) share one handler so the
+                // page always redraws from the server's view of the relationship.
+                const extraButton = (label: string, work: () => Promise<unknown>) => {
+                    const button = createTextButton(label, async () => {
+                        button.disabled = true;
+                        try { await work(); }
+                        catch (error) { friendButton.textContent = error instanceof Error ? error.message : "Something went wrong."; }
+                        await refreshRelationship();
+                    });
+                    return button;
+                };
+                const blockButton = () => extraButton("Block", async () => {
+                    const answer = await showActionDialog({ title: `Block ${player.username}?`, description: "You will no longer receive messages or friend requests from this player, and any friendship is removed.", confirmLabel: "Block player", danger: true });
+                    if (answer.confirmed) await blockUser(player.id);
+                });
+                const refreshRelationship = async () => {
+                    try {
+                        const [friends, blocked] = await Promise.all([loadFriends(), loadBlockedUsers().catch(() => ({ blocked: [] }))]);
                         if (!menu.isConnected) return;
-                        if (friends.friends.some((friend) => friend.userId === player.id)) { friendButton.textContent = "Friends"; friendButton.disabled = true; }
-                        else if (friends.outgoing.some((request) => request.userId === player.id)) { friendButton.textContent = "Request sent"; }
-                        else if (friends.incoming.some((request) => request.userId === player.id)) { friendButton.textContent = "Incoming request"; friendButton.disabled = true; }
-                    }).catch(() => undefined);
+                        const incoming = friends.incoming.find((request) => request.userId === player.id);
+                        extras.replaceChildren();
+                        friendButton.disabled = true;
+                        if (blocked.blocked.some((entry) => entry.id === player.id)) {
+                            friendButton.textContent = "Blocked";
+                            extras.append(extraButton("Unblock", () => unblockUser(player.id)));
+                        } else if (friends.friends.some((friend) => friend.userId === player.id)) {
+                            friendButton.textContent = "Friends";
+                            extras.append(extraButton("Unfriend", async () => {
+                                const answer = await showActionDialog({ title: `Unfriend ${player.username}?`, description: "You will be removed from each other's friends lists. You can send a new request later.", confirmLabel: "Unfriend", danger: true });
+                                if (answer.confirmed) await removeFriend(player.id);
+                            }), blockButton());
+                        } else if (friends.outgoing.some((request) => request.userId === player.id)) {
+                            friendButton.textContent = "Request sent";
+                            extras.append(extraButton("Cancel request", () => removeFriend(player.id)), blockButton());
+                        } else if (incoming) {
+                            friendButton.textContent = "Incoming request";
+                            extras.append(extraButton("Accept", () => acceptFriendRequest(incoming.id)), extraButton("Decline", () => declineFriendRequest(incoming.id)), blockButton());
+                        } else {
+                            friendButton.textContent = "Add friend";
+                            friendButton.disabled = false;
+                            extras.append(blockButton());
+                        }
+                    } catch { /* keep the add action available when relationship data is temporarily unavailable */ }
+                };
+                if (player.username.toLowerCase() !== currentUserName()?.toLowerCase()) {
+                    friendAction.append(friendButton, extras);
+                    void refreshRelationship();
                 }
             }
             dashboard.append(title, presence, friendAction, stats, character, placements);
