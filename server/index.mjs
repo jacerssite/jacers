@@ -261,6 +261,13 @@ const friendRequestLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many friend requests. Wait a few minutes and try again." },
 });
+const playerSearchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 40,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many player searches. Wait a moment and try again." },
+});
 const chatMessageLimiter = rateLimit({
   windowMs: 10 * 1000,
   limit: 5,
@@ -2343,6 +2350,70 @@ app.patch("/api/account/profile", requireSameOrigin, requireUser, async (req, re
       throw error;
     }
     res.json({ user: { username: username.display }, usernameChangedAt: now.toISOString() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Find pilots by username so players can add friends without first finding
+// them on a leaderboard. Only signed-in players can search, blocked players are
+// never shown, and each result says how it relates to the searcher.
+app.get("/api/players/search", playerSearchLimiter, requireUser, async (req, res, next) => {
+  try {
+    noStore(res);
+    const query = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+    if (!/^[a-z0-9_]{2,20}$/.test(query)) return res.status(400).json({ error: "Search with 2 to 20 letters, numbers, or underscores." });
+    const db = await getDatabase();
+    const usersCollection = db.collection("users");
+    if (typeof usersCollection.find !== "function") return res.json({ players: [] });
+    const hiddenIds = await blockedUserIds(db, req.user.id);
+    const excludedIds = [req.user.id, ...[...hiddenIds].filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id))];
+    const found = await usersCollection.find({
+      _id: { $nin: excludedIds },
+      usernameNormalized: { $regex: query },
+      role: { $in: USER_ROLES },
+      banned: { $ne: true },
+    }, { projection: { username: 1, role: 1, usernameNormalized: 1, appearOffline: 1, allowFriendRequests: 1 } })
+      .sort({ usernameNormalized: 1 }).limit(20).toArray();
+    const selfKey = userIdString(req.user.id);
+    const candidates = found.filter((user) => {
+      const id = userIdString(user._id);
+      return id !== selfKey && !hiddenIds.has(id) && user.banned !== true;
+    });
+    const rank = (user) => {
+      const name = String(user.usernameNormalized ?? user.username ?? "").toLowerCase();
+      return name === query ? 0 : name.startsWith(query) ? 1 : 2;
+    };
+    candidates.sort((a, b) => rank(a) - rank(b) || String(a.usernameNormalized ?? "").localeCompare(String(b.usernameNormalized ?? "")));
+    const ids = candidates.map((user) => user._id);
+    const friendshipCollection = db.collection("friendships");
+    const [active, friendshipRows] = await Promise.all([
+      ids.length ? getActiveUserIds(db, ids) : Promise.resolve(new Set()),
+      ids.length && typeof friendshipCollection.find === "function"
+        ? friendshipCollection.find({ pairKey: { $in: ids.map((id) => friendPairKey(req.user.id, id)) } }).toArray()
+        : Promise.resolve([]),
+    ]);
+    const friendshipByPair = new Map(friendshipRows.map((row) => [row.pairKey, row]));
+    res.json({
+      players: candidates.map((user) => {
+        const id = userIdString(user._id);
+        const row = friendshipByPair.get(friendPairKey(req.user.id, user._id));
+        const relation = row?.status === "accepted"
+          ? "friend"
+          : row?.status === "pending"
+            ? (userIdString(row.requestedBy) === selfKey ? "outgoing" : "incoming")
+            : "none";
+        return {
+          id,
+          username: user.username,
+          role: user.role,
+          isOnline: !user.appearOffline && active.has(id),
+          relation,
+          ...(relation === "incoming" ? { requestId: userIdString(row._id) } : {}),
+          acceptsRequests: user.allowFriendRequests !== false,
+        };
+      }),
+    });
   } catch (error) {
     next(error);
   }

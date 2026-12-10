@@ -202,6 +202,16 @@ test("staff leaderboard returns player IDs and concurrent best runs keep the fas
     const publicProfile = await fetch(`${origin}/api/router?_route=players/${userId.toHexString()}`);
     assert.equal(publicProfile.status, 200);
     assert.equal((await publicProfile.json()).player.isOnline, false);
+    const anonymousSearch = await fetch(`${origin}/api/router?_route=players/search&q=pilot`);
+    assert.equal(anonymousSearch.status, 401);
+    const shortSearch = await fetch(`${origin}/api/router?_route=players/search&q=p`, { headers: { cookie } });
+    assert.equal(shortSearch.status, 400);
+    const invalidSearch = await fetch(`${origin}/api/router?_route=players/search&q=${encodeURIComponent(".*")}`, { headers: { cookie } });
+    assert.equal(invalidSearch.status, 400);
+    const playerSearch = await fetch(`${origin}/api/router?_route=players/search&q=pilot`, { headers: { cookie } });
+    assert.equal(playerSearch.status, 200);
+    // The only stored pilot is the signed-in searcher, who is never listed.
+    assert.deepEqual((await playerSearch.json()).players, []);
     role = "owner";
     const ownerUsers = await fetch(`${origin}/api/router?_route=admin/users`, { headers: { cookie } });
     assert.equal(ownerUsers.status, 200);

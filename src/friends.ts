@@ -36,3 +36,17 @@ export function unblockUser(userId: string) {
     return apiRequest<void>(`/blocks/${encodeURIComponent(userId)}`, { method: "DELETE" });
 }
 
+
+export type PlayerSearchRelation = "friend" | "outgoing" | "incoming" | "none";
+export type PlayerSearchResult = {
+    id: string;
+    username: string;
+    role: string;
+    isOnline: boolean;
+    relation: PlayerSearchRelation;
+    requestId?: string;
+    acceptsRequests: boolean;
+};
+export function searchPlayers(query: string) {
+    return apiRequest<{ players: PlayerSearchResult[] }>(`/players/search?q=${encodeURIComponent(query)}`);
+}
