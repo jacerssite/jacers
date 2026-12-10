@@ -946,7 +946,9 @@ test("account visibility setting saves the requested offline status", async () =
     await waitFor(() => !privacy.disabled, "Visibility did not finish saving");
     assert.equal(choice, true);
     assert.equal(privacy.checked, true);
-    assert.match(document.querySelector(".presence-setting-status").textContent, /appear offline/i);
+    const privacyStatus = privacy.closest(".account-presence-setting").nextElementSibling;
+    assert.ok(privacyStatus?.classList.contains("presence-setting-status"), "privacy status follows the Appear offline row");
+    assert.match(privacyStatus.textContent, /appear offline/i);
   } finally {
     dom.window.close();
   }
