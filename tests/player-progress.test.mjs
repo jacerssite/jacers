@@ -184,3 +184,43 @@ test("concurrent progress initialization preserves an existing account and repor
   const denied = new Error("not authorized");
   await assert.rejects(initializePlayerProgress({ async insertOne() { throw denied; } }, "player", {}), (error) => error === denied);
 });
+
+test("screen and device preferences never block a player's save", () => {
+  const existing = { "orbit-claims": "10", "orbit-level-complete-0": "1" };
+  const uiOnly = {
+    ...existing,
+    "orbit-account-tab": "overview",
+    "orbit-player-settings-tab": "gameplay",
+    "orbit-owner-panel-tab": "users",
+    "orbit-roulette-spin-amount": "5",
+    "orbit-portal-location-nebula": "{\"source\":\"Vega Outpost\",\"index\":5,\"y\":68}",
+  };
+  assert.equal(getSuspiciousPlayerMutation(existing, uiOnly), null, "Adding UI preferences is allowed");
+  assert.equal(getSuspiciousPlayerMutation(uiOnly, existing), null, "Removing UI preferences is allowed");
+  assert.match(getSuspiciousPlayerMutation(existing, { ...existing, "orbit-made-up-key": "1" }), /server-owned/, "Other unknown keys stay blocked");
+});
+
+test("a prestige reset is accepted alongside screen and device preferences", () => {
+  const normalRouteIndices = [
+    ...Array.from({ length: 12 }, (_, index) => index),
+    18,
+    19,
+    ...Array.from({ length: 6 }, (_, index) => index + 30),
+  ];
+  const existing = {
+    ...Object.fromEntries(normalRouteIndices.map((index) => [`orbit-level-complete-${index}`, "1"])),
+    "orbit-claims": "120",
+    "orbit-special-claims": "6",
+  };
+  const reset = {
+    "orbit-claims": "0",
+    "orbit-special-claims": "0",
+    "orbit-prestige": "1",
+    "orbit-prestige-world-unlocked": "1",
+    "orbit-level-0": "1",
+    "orbit-account-tab": "overview",
+    "orbit-portal-location-archive": "{\"source\":\"Graviton Rift\",\"index\":3,\"y\":68}",
+  };
+  assert.equal(getSuspiciousPlayerMutation(existing, reset), null);
+  assert.match(getSuspiciousPlayerMutation(existing, { ...reset, "orbit-made-up-key": "1" }), /unexpected progress changes/);
+});

@@ -2846,7 +2846,7 @@ function createProgressArea() {
             detail.textContent = label === "Normal routes"
                 ? `${normalTotal - normalDone} normal route${normalTotal - normalDone === 1 ? "" : "s"} remain before the next prestige.`
                 : label === "Prestige"
-                    ? `Prestige ${prestigeLevel} of ${prestigeTarget}. Reach prestige 1 to enter the prestige planet; later routes may require more.`
+                    ? `Prestige ${prestigeLevel} of ${prestigeTarget}. See "How to prestige" below for the steps and what the next prestige unlocks.`
                     : `${secretKeys} of ${secretTotal} secret keys or portal routes discovered.`;
             row.append(detail);
         });
@@ -2855,12 +2855,7 @@ function createProgressArea() {
     const overallLabel = document.createElement("p");
     overallLabel.textContent = `Overall prestige progress: ${overall}%`;
     section.append(overallLabel);
-    if (canClaimPrestige()) {
-        const ready = document.createElement("strong");
-        ready.className = "prestige-ready";
-        ready.textContent = "Ready to prestige. Your secret and prestige routes will be kept.";
-        section.append(ready);
-    }
+    section.append(createPrestigeGuide(normalDone, normalTotal));
     const goldenProgress = pct(normalDone, normalTotal);
     const goldenHeading = document.createElement("h3");
     goldenHeading.textContent = "Golden Body";
@@ -2872,6 +2867,63 @@ function createProgressArea() {
     goldenBar.setAttribute("aria-label", "Golden Body unlock progress");
     section.append(goldenHeading, goldenText, goldenBar);
     return section;
+}
+
+function describeNextPrestigeReward(nextPrestige: number) {
+    const routes = levels.filter((level) => level.prestige && !level.secret && !level.holiday && !level.customId && !level.localOnly
+        && Math.min(level.prestigeRequirement ?? 1, prestigeMax) === nextPrestige).length;
+    const parts: string[] = [];
+    if (nextPrestige === 1) parts.push("opens the prestige planet");
+    if (routes) parts.push(`unlocks ${routes} prestige route${routes === 1 ? "" : "s"}`);
+    parts.push("unlocks any skins and titles that need it");
+    return `Prestige ${nextPrestige} ${parts.join(", ")}. Each prestige also makes enemies on the prestige planet a little tougher.`;
+}
+
+function createPrestigeGuide(normalDone: number, normalTotal: number) {
+    const guide = document.createElement("div");
+    guide.className = "prestige-guide";
+    const heading = document.createElement("h3");
+    heading.textContent = "How to prestige";
+    const steps = document.createElement("ol");
+    const routesDone = normalDone >= normalTotal;
+    [
+        `${routesDone ? "✓ " : ""}Clear every normal route on the blue planet: ${normalDone}/${normalTotal} done.`,
+        'Open Launch mission and press "Prestige now" (it appears once every normal route is cleared), then confirm.',
+        "Prestiging resets your normal routes and both asteroid balances. Secret routes, prestige routes, secret keys, cosmetics and power-ups are kept.",
+    ].forEach((text) => {
+        const item = document.createElement("li");
+        item.textContent = text;
+        if (text.startsWith("✓")) item.className = "done";
+        steps.append(item);
+    });
+    const status = document.createElement("p");
+    status.className = "prestige-guide-status";
+    guide.append(heading, steps);
+    if (hasOwnerAccess()) {
+        status.textContent = "Owner and developer accounts don't prestige; every route is already open to you.";
+        guide.append(status);
+        return guide;
+    }
+    if (prestigeLevel >= prestigeMax) {
+        status.textContent = `You've reached the highest prestige (${prestigeMax}).`;
+        guide.append(status);
+        return guide;
+    }
+    const reward = document.createElement("p");
+    reward.className = "prestige-guide-reward";
+    reward.textContent = describeNextPrestigeReward(prestigeLevel + 1);
+    guide.append(reward);
+    if (canClaimPrestige()) {
+        const ready = document.createElement("strong");
+        ready.className = "prestige-ready";
+        ready.textContent = `Ready to prestige to ${prestigeLevel + 1}.`;
+        guide.append(ready, createMenuButton("Prestige now", showPrestigeConfirmation));
+    } else {
+        const remaining = Math.max(0, normalTotal - normalDone);
+        status.textContent = `${remaining} normal route${remaining === 1 ? "" : "s"} left before you can prestige.`;
+        guide.append(status);
+    }
+    return guide;
 }
 
 function showCredits() {

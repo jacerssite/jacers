@@ -30,6 +30,11 @@ const CLIENT_MUTABLE_COLLECTION_KEY = /^orbit-(asteroids|level-claims)-\d+$/;
 // storage key cannot silently make it cloud-writable.
 const CLIENT_MUTABLE_PROGRESS_KEY = /^(?:orbit-(?:ship-color|avatar|skin|trail|title|last-level|roulette-color-preference|claimed-secret-portals|powerups|enemies-killed|bosses-killed|prestige|prestige-world-unlocked|boss-defeated|secret-unlocked)|orbit-(?:level|level-complete|best|golden-level)-\d+|orbit-key-(?:eclipse|nebula|archive|astral-vault|stellar-sanctum|quantum-depths|infinity-spiral)|orbit-secret-cooldown-(?:eclipse|nebula|archive|astral-vault|stellar-sanctum|quantum-depths|infinity-spiral)|orbit-christmas-cooldown-\d+)$/;
 
+// Screen and device preferences that the browser stores next to progress. They
+// carry no value (the server never reads them), so changing them must never make
+// an honest save look like cheating.
+const DEVICE_ONLY_PROGRESS_KEY = /^orbit-(?:account-tab|player-settings-tab|owner-panel-tab|roulette-spin-amount|portal-location-[a-z0-9-]{1,40})$/;
+
 export function isClientMutableProgressKey(key) {
   return typeof key === "string" && CLIENT_MUTABLE_PROGRESS_KEY.test(key);
 }
@@ -92,7 +97,7 @@ export function getSuspiciousPlayerMutation(existing, progress, role = "player")
   // their roles must never become a way to mint currency or unlocks.
   if (["owner", "developer", "admin", "tester"].includes(role) || !existing) return null;
   const changedKeys = [...new Set([...Object.keys(existing), ...Object.keys(progress)])]
-    .filter((key) => progress[key] !== existing[key]);
+    .filter((key) => progress[key] !== existing[key] && !DEVICE_ONLY_PROGRESS_KEY.test(key));
   const privileged = changedKeys.find((key) => /^(orbit-(all-titles|unlock-|spin-|title-unlock-|jackpot-avatar|prestige-max|tester-|christmas-unlock-|christmas-title-unlock-))/.test(key));
   if (privileged) return `privileged progress key: ${privileged}`;
 
