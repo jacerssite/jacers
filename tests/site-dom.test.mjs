@@ -1780,3 +1780,116 @@ test("owners can edit built-in routes without shrinking their original route", a
     dom.window.close();
   }
 });
+
+test("owner control center shows each sidebar group heading once", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  const { dom, document } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} }, "/api/admin/users": { users: [] } });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('.tester-sidebar [data-section="rewards"]'), "Control center did not load");
+    const headings = [...document.querySelectorAll(".tester-sidebar-heading")].map((heading) => heading.textContent);
+    assert.equal(new Set(headings).size, headings.length, `Duplicate sidebar headings: ${headings.join(", ")}`);
+    const ownerGroup = [...document.querySelectorAll(".tester-sidebar-heading")].find((heading) => heading.textContent === "Owner management");
+    assert.ok(ownerGroup.parentElement.querySelector('[data-section="chat-filter"]'));
+    assert.ok(ownerGroup.parentElement.querySelector('[data-section="players"]'));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("control center refresh reloads server sections with fresh data", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  let codeLoads = 0;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/admin/users": { users: [] },
+    "/api/admin/codes": () => {
+      codeLoads++;
+      return { codes: codeLoads === 1 ? [] : [{ id: "fresh-code", maxUses: null, perPlayerLimit: 1, uses: 0, reward: { type: "claims", amount: 5 }, enabled: true, expiresAt: null }] };
+    },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('.tester-sidebar [data-section="codes"]'), "Control center did not load");
+    clickButton(document, "Reward codes");
+    await waitFor(() => document.body.textContent.includes("No codes yet."), "Reward codes did not load");
+    clickButton(document, "Reward codes");
+    await delay(50);
+    assert.equal(codeLoads, 1, "Switching back to a section should not refetch by itself");
+    clickButton(document, "Refresh");
+    await waitFor(() => codeLoads === 2, "Refresh did not reload the reward codes");
+    await waitFor(() => !document.body.textContent.includes("No codes yet.") && document.body.textContent.includes("enabled"), "Fresh reward code was not shown");
+    assert.match(document.querySelector(".tester-refreshed-at").textContent, /Updated/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("control center refresh warns before discarding unsaved settings and reloads shared config", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  let configLoads = 0;
+  const { dom, document, window } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/admin/users": { users: [] },
+    "GET /api/game-config": () => { configLoads++; return { config: DEFAULT_GAME_CONFIG }; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('[data-rainbow-star-chance]'), "Control center did not load");
+    const loadsBefore = configLoads;
+    const input = document.querySelector("[data-rainbow-star-chance]");
+    const original = input.value;
+    input.value = "77";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    clickButton(document, "Refresh");
+    await waitFor(() => document.querySelector(".action-dialog"), "Unsaved-changes warning was not shown");
+    document.querySelector(".action-dialog-cancel").click();
+    assert.equal(document.querySelector("[data-rainbow-star-chance]").value, "77", "Cancel should keep the draft");
+    clickButton(document, "Refresh");
+    await waitFor(() => document.querySelector(".action-dialog-confirm"), "Warning did not reopen");
+    document.querySelector(".action-dialog-confirm").click();
+    await waitFor(() => configLoads > loadsBefore, "Shared game config was not reloaded");
+    await waitFor(() => document.querySelector("[data-rainbow-star-chance]")?.value === original, "Draft value was not replaced by the saved value");
+    assert.equal(document.querySelector('[data-section="rewards"]').getAttribute("aria-current"), "page");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("quick tools show live level stats and can reload their values", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  const { dom, document } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} } });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Launch mission");
+    document.querySelector(".level-button:not([disabled])").click();
+    await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
+    await waitFor(() => document.querySelector(".owner-account-indicator"), "Owner quick button was not restored in-game");
+    document.querySelector(".owner-account-indicator").click();
+    await waitFor(() => document.querySelector(".role-quick-overlay"), "Owner quick panel did not open");
+    const stats = document.querySelector(".role-quick-stats");
+    assert.ok(stats, "Quick panel should show live level stats");
+    assert.match(stats.textContent, /Asteroids\s*0 \/ \d+/);
+    assert.match(stats.textContent, /Time/);
+    assert.match(stats.textContent, /Enemies/);
+    const claims = document.querySelector(".role-quick-form input");
+    claims.value = "999";
+    clickButton(document, "Refresh values");
+    assert.equal(document.querySelector(".role-quick-form input").value, "0");
+    clickButton(document, "Collect all current asteroids");
+    await waitFor(() => document.querySelector(".action-dialog-confirm"), "Collect confirmation did not open");
+    document.querySelector(".action-dialog-confirm").click();
+    await waitFor(() => /Asteroids\s*(\d+) \/ \1/.test(document.querySelector(".role-quick-stats").textContent), "Stats did not update after collecting");
+    clickButton(document, "Return to level");
+  } finally {
+    dom.window.close();
+  }
+});

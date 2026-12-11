@@ -15,14 +15,21 @@ export function createControlNavigation(sections: ControlSection[], onSelect: (s
     nav.className = "tester-sidebar";
     nav.setAttribute("aria-label", "Control center sections");
     const buttons = new Map<string, HTMLButtonElement>();
-    let group = "";
+    // Sections are added by role, so the same group can appear more than once
+    // in the list. Gather each group under a single heading, in the order the
+    // group first appears.
+    const groups = new Map<string, HTMLElement>();
     sections.forEach((section) => {
-        if (section.group !== group) {
-            group = section.group;
+        let group = groups.get(section.group);
+        if (!group) {
+            group = document.createElement("div");
+            group.className = "tester-sidebar-group";
             const heading = document.createElement("p");
             heading.className = "tester-sidebar-heading";
-            heading.textContent = group;
-            nav.append(heading);
+            heading.textContent = section.group;
+            group.append(heading);
+            groups.set(section.group, group);
+            nav.append(group);
         }
         const button = document.createElement("button");
         button.type = "button";
@@ -31,7 +38,7 @@ export function createControlNavigation(sections: ControlSection[], onSelect: (s
         button.dataset.section = section.id;
         button.addEventListener("click", () => onSelect(section));
         buttons.set(section.id, button);
-        nav.append(button);
+        group.append(button);
     });
     return {
         nav,
