@@ -3693,7 +3693,7 @@ function showAccount(initialMessage = "") {
                 { id: "inbox", title: pendingFriendRequests ? `Inbox (${pendingFriendRequests})` : "Inbox", group: "Social", description: "Friend requests sent to you, and requests you have sent.", panel: inboxPanel },
                 { id: "blocked", title: "Blocked players", group: "Social", description: "Manage players you have blocked. Blocks hide each other’s global chat, online status, messages, and friend requests.", panel: blockedPanel },
                 { id: "profile", title: "Profile", group: "Account", description: "Change your display name, online visibility, and earned pilot title.", panel: profilePanel },
-                { id: "security", title: "Security", group: "Account", description: "Change your password or create a recovery code for this account.", panel: securityPanel },
+                { id: "security", title: "Security", group: "Account", description: "Change your password, create a recovery code, or delete this account.", panel: securityPanel },
             ];
             const accountContent = document.createElement("div");
             accountContent.className = "account-settings-content";
@@ -3774,6 +3774,74 @@ function showAccount(initialMessage = "") {
                     .catch((error: unknown) => {
                         if (recoverySection.isConnected) recoveryStatus.textContent = error instanceof Error ? error.message : "Could not load recovery-code status.";
                     });
+            }
+            // Only regular players can delete themselves; staff roles must be
+            // removed by the owner first (the server enforces this too).
+            if (!currentOnlineUser.role || currentOnlineUser.role === "player") {
+                const accountName = currentOnlineUser.username;
+                const deleteSection = document.createElement("section");
+                deleteSection.className = "account-security-section account-delete-section";
+                deleteSection.innerHTML = `<h2>Delete account</h2><p class="menu-copy">Permanently deletes your account, online progress, leaderboard times, friends, and messages. This cannot be undone. Progress saved on this device stays here for offline play.</p>`;
+                const deleteForm = document.createElement("form");
+                deleteForm.className = "account-profile-form";
+                const deletePasswordLabel = document.createElement("label");
+                deletePasswordLabel.textContent = "Current password";
+                const deletePassword = document.createElement("input");
+                deletePassword.type = "password";
+                deletePassword.autocomplete = "current-password";
+                deletePassword.required = true;
+                deletePasswordLabel.append(createPasswordField(deletePassword));
+                const deleteNameLabel = document.createElement("label");
+                deleteNameLabel.textContent = `Type ${accountName} to confirm`;
+                const deleteName = document.createElement("input");
+                deleteName.type = "text";
+                deleteName.autocomplete = "off";
+                deleteName.spellcheck = false;
+                deleteName.required = true;
+                deleteNameLabel.append(deleteName);
+                const deleteStatus = document.createElement("small");
+                deleteStatus.setAttribute("role", "status");
+                const deleteButton = document.createElement("button");
+                deleteButton.className = "menu-button danger";
+                deleteButton.type = "submit";
+                deleteButton.textContent = "Delete my account";
+                deleteForm.append(deletePasswordLabel, deleteNameLabel, deleteButton, deleteStatus);
+                deleteForm.noValidate = true;
+                deleteForm.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    if (!deletePassword.value) {
+                        deleteStatus.textContent = "Enter your current password.";
+                        return;
+                    }
+                    if (deleteName.value.trim() !== accountName) {
+                        deleteStatus.textContent = `The name you typed doesn't match. Type ${accountName} exactly.`;
+                        return;
+                    }
+                    const dialog = await showActionDialog({
+                        title: "Delete your account forever?",
+                        description: `${accountName} and all of its online progress will be deleted. You can't undo this.`,
+                        confirmLabel: "Delete forever",
+                        danger: true,
+                    });
+                    if (!dialog.confirmed) return;
+                    deleteButton.disabled = true;
+                    deleteStatus.textContent = "Deleting your account...";
+                    try {
+                        await apiRequest("/account/delete", {
+                            method: "POST",
+                            body: JSON.stringify({ currentPassword: deletePassword.value, confirmUsername: deleteName.value.trim() }),
+                        });
+                        setOnlineUser(null);
+                        render("Your account was deleted.");
+                    } catch (error) {
+                        deleteStatus.textContent = error instanceof Error ? error.message : "Could not delete your account.";
+                        deleteButton.disabled = false;
+                    } finally {
+                        deletePassword.value = "";
+                    }
+                });
+                deleteSection.append(deleteForm);
+                securityPanel.append(deleteSection);
             }
             menu.append(dashboard);
             void apiRequest<{ role: OnlineUser["role"]; nextUsernameChangeAt: string | null; mustChangePassword?: boolean; emailMasked?: string | null }>("/account/profile")
