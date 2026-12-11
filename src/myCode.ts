@@ -2872,11 +2872,11 @@ function createProgressArea() {
 function describeNextPrestigeReward(nextPrestige: number) {
     const routes = levels.filter((level) => level.prestige && !level.secret && !level.holiday && !level.customId && !level.localOnly
         && Math.min(level.prestigeRequirement ?? 1, prestigeMax) === nextPrestige).length;
-    const parts: string[] = [];
-    if (nextPrestige === 1) parts.push("opens the prestige planet");
-    if (routes) parts.push(`unlocks ${routes} prestige route${routes === 1 ? "" : "s"}`);
-    parts.push("unlocks any skins and titles that need it");
-    return `Prestige ${nextPrestige} ${parts.join(", ")}. Each prestige also makes enemies on the prestige planet a little tougher.`;
+    const opens: string[] = [];
+    if (nextPrestige === 1) opens.push("the prestige planet");
+    if (routes) opens.push(`${routes} prestige route${routes === 1 ? "" : "s"}`);
+    const unlocks = opens.length ? `opens ${opens.join(" and ")}, plus` : "unlocks";
+    return `Prestige ${nextPrestige} ${unlocks} any skins and titles that need it. Each prestige also makes enemies on the prestige planet a little tougher.`;
 }
 
 function createPrestigeGuide(normalDone: number, normalTotal: number) {
