@@ -1903,3 +1903,8 @@ select { border-radius: var(--rv-radius-sm); }
 @media (prefers-reduced-motion: reduce) {
   .tester-refresh-button { transition: none; }
 }
+
+/* Account > Friends: spelled-out online status under each friend's name */
+.friends-presence-label { display: inline-flex; align-items: center; gap: 6px; color: #8fa3ad; font: .68rem 'DM Mono', monospace; text-transform: uppercase; letter-spacing: .05em; }
+.friends-presence-label.online { color: var(--rv-online); }
+.friends-presence-label .chat-online-dot { display: inline-block; flex: 0 0 auto; }
