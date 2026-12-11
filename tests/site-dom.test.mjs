@@ -745,6 +745,37 @@ test("DMs show a green dot for online friends and a grey dot for offline friends
   }
 });
 
+test("the Account friends list shows who is online, lists them first and updates live", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  let boltOnline = false;
+  const friends = () => [
+    { userId: "f2", username: "Bolt", role: "player", title: "", isOnline: boltOnline, unread: 0 },
+    { userId: "f1", username: "AcePilot", role: "player", title: "", isOnline: true, unread: 0 },
+  ];
+  const { dom, document, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/friends": () => ({ friends: friends(), incoming: [], outgoing: [] }),
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    clickButton(document, "Pilot_7");
+    clickButton(document, "Friends");
+    const rows = () => [...document.querySelectorAll(".friends-list:not(.friends-results) .friends-row")];
+    await waitFor(() => rows().length === 2, "Friends did not load");
+    const describe = () => rows().map((row) => `${row.querySelector(".friends-info b").textContent}:${row.querySelector(".friends-presence-label")?.textContent}`);
+    assert.deepEqual(describe(), ["AcePilot:Online", "Bolt:Offline"], "Online friends are listed first with a visible status");
+    assert.ok(rows()[0].querySelector(".friends-presence-label .chat-online-dot.online"), "Online friends get a green dot");
+    assert.ok(!rows()[1].querySelector(".friends-presence-label .chat-online-dot").classList.contains("online"), "Offline friends get a grey dot");
+    assert.match(document.querySelector(".friends-panel, [data-control-section=\"friends\"]").textContent, /2 friends · 1 online/);
+    boltOnline = true;
+    await waitFor(() => describe().includes("Bolt:Online"), "Status did not update while the list was open", 13000);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("global chat remains usable when the friends snapshot is unavailable", async () => {
   const user = { username: "Pilot_7", role: "player", appearOffline: false, leaderboardOptIn: true, allowFriendRequests: true };
   const globalMessages = [];

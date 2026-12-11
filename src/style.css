@@ -1856,3 +1856,8 @@ select { border-radius: var(--rv-radius-sm); }
 .home-online-more { margin-top: 8px; font-size: .72rem; }
 .chat-list-row .chat-online-dot, .chat-conversation-heading .chat-online-dot { flex: 0 0 auto; display: inline-block; }
 .chat-conversation-heading { display: flex; align-items: center; gap: 8px; }
+
+/* Account > Friends: spelled-out online status under each friend's name */
+.friends-presence-label { display: inline-flex; align-items: center; gap: 6px; color: #8fa3ad; font: .68rem 'DM Mono', monospace; text-transform: uppercase; letter-spacing: .05em; }
+.friends-presence-label.online { color: var(--rv-online); }
+.friends-presence-label .chat-online-dot { display: inline-block; flex: 0 0 auto; }
