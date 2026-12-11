@@ -145,6 +145,7 @@ export function createFriendsPanel(context: FriendsPanelContext) {
     function playerRow(player: RowPlayer, chips: string[], actions: HTMLElement[], online?: boolean) {
         const row = document.createElement("article");
         row.className = "friends-row";
+        row.dataset.userId = player.id;
         const avatar = document.createElement("span");
         avatar.className = "friends-avatar";
         avatar.setAttribute("aria-hidden", "true");
@@ -161,6 +162,16 @@ export function createFriendsPanel(context: FriendsPanelContext) {
         const name = document.createElement("b");
         name.textContent = player.username;
         info.append(name);
+        if (online !== undefined) {
+            // A spelled-out status next to the name, matching the dots in DMs.
+            const status = document.createElement("span");
+            status.className = `friends-presence-label${online ? " online" : ""}`;
+            const statusDot = document.createElement("i");
+            statusDot.className = `chat-online-dot${online ? " online" : ""}`;
+            statusDot.setAttribute("aria-hidden", "true");
+            status.append(statusDot, online ? "Online" : "Offline");
+            info.append(status);
+        }
         const role = context.roleLabel(player.role);
         const badges = [...(player.role !== "player" && role ? [role] : []), ...chips.filter(Boolean)];
         if (badges.length) {
@@ -213,14 +224,21 @@ export function createFriendsPanel(context: FriendsPanelContext) {
         results.replaceChildren(...players.map((player) => playerRow(player, [RELATION_LABELS[player.relation]], searchActions(player))));
     }
 
+    let renderedPresenceKey = "";
+    const presenceKey = () => snapshot.friends.map((friend) => `${friend.userId}:${friend.isOnline ? 1 : 0}:${friend.username}:${friend.role}:${friend.title}`).join("|");
+
     function renderFriends() {
+        renderedPresenceKey = presenceKey();
         friendsList.replaceChildren();
         if (!snapshot.friends.length) {
             friendsStatus.textContent = "No friends yet. Search for a username above to add someone.";
             return;
         }
-        friendsStatus.textContent = `${snapshot.friends.length} friend${snapshot.friends.length === 1 ? "" : "s"}.`;
-        snapshot.friends.forEach((friend) => {
+        const onlineCount = snapshot.friends.filter((friend) => friend.isOnline).length;
+        friendsStatus.textContent = `${snapshot.friends.length} friend${snapshot.friends.length === 1 ? "" : "s"} · ${onlineCount} online.`;
+        // Online friends first; otherwise keep the server's order.
+        const ordered = [...snapshot.friends.filter((friend) => friend.isOnline), ...snapshot.friends.filter((friend) => !friend.isOnline)];
+        ordered.forEach((friend) => {
             const player: RowPlayer = { id: friend.userId, username: friend.username, role: friend.role };
             friendsList.append(playerRow(player, [friend.title], [profileButton(player), confirmUnadd(player, "Unfriend"), confirmBlock(player)], friend.isOnline));
         });
@@ -254,11 +272,33 @@ export function createFriendsPanel(context: FriendsPanelContext) {
         }
     }
 
+    // While the Friends tab is open, refresh online status every 10 seconds. The list is only
+    // redrawn when something actually changed.
+    let presenceTimer = 0;
+    const isShowing = () => root.isConnected && !root.closest("[hidden]") && !document.hidden;
+    function startPresencePolling() {
+        if (presenceTimer) return;
+        presenceTimer = globalThis.setInterval(async () => {
+            if (!root.isConnected) { globalThis.clearInterval(presenceTimer); presenceTimer = 0; return; }
+            if (!isShowing()) return;
+            try {
+                const next = await loadFriends();
+                if (!root.isConnected) return;
+                snapshot = next;
+                context.onPendingChange?.(snapshot.incoming.length);
+                if (presenceKey() !== renderedPresenceKey) renderFriends();
+            } catch {
+                // Keep the last known list; the next tick tries again.
+            }
+        }, 10_000);
+    }
+
     async function loadSnapshot() {
         try {
             snapshot = await loadFriends();
             context.onPendingChange?.(snapshot.incoming.length);
             renderFriends();
+            startPresencePolling();
         } catch (error) {
             friendsList.replaceChildren();
             friendsStatus.textContent = error instanceof Error ? error.message : "Could not load your friends.";
