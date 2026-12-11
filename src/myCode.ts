@@ -2216,6 +2216,45 @@ const HOME_ONLINE_VISIBLE_LIMIT = 24;
 
 // A small "who's online" panel on the home screen. Everyone sees it, signed in or not;
 // players who chose "Appear offline" are already left out by the server.
+type HumanChallenge = { token: string; question: string; image?: string };
+
+// The human check arrives as a picture only; the answer is never in the page
+// as text. "New picture" swaps in a fresh one when it's hard to read.
+function createHumanCheckPicture(onChallenge: (challenge: HumanChallenge | null, error?: unknown) => void) {
+    const element = document.createElement("div");
+    element.className = "human-check-picture";
+    const image = document.createElement("img");
+    image.className = "human-check-image";
+    image.alt = "Human check picture. Choose New picture if you can't read it.";
+    image.width = 240;
+    image.height = 84;
+    image.hidden = true;
+    const again = document.createElement("button");
+    again.type = "button";
+    again.className = "text-button human-check-refresh";
+    again.textContent = "New picture";
+    const load = () => {
+        again.disabled = true;
+        onChallenge(null);
+        void apiRequest<HumanChallenge>("/auth/human-challenge")
+            .then((challenge) => {
+                if (challenge.image) {
+                    image.src = challenge.image;
+                    image.hidden = false;
+                } else {
+                    image.hidden = true;
+                }
+                onChallenge(challenge);
+            })
+            .catch((error: unknown) => onChallenge(null, error))
+            .finally(() => { again.disabled = false; });
+    };
+    again.addEventListener("click", load);
+    element.append(image, again);
+    load();
+    return { element, load };
+}
+
 function createHomeOnlineArea() {
     const area = document.createElement("section");
     area.className = "home-online";
@@ -3399,18 +3438,19 @@ function showAccount(initialMessage = "") {
                 verify.disabled = true;
                 const status = document.createElement("small");
                 status.setAttribute("role", "status");
-                let challenge: { token: string; question: string } | null = null;
-                void apiRequest<{ token: string; question: string }>("/auth/human-challenge")
-                    .then((nextChallenge) => {
-                        challenge = nextChallenge;
-                        question.textContent = nextChallenge.question;
-                        answer.disabled = false;
-                        verify.disabled = false;
-                    })
-                    .catch((error) => { question.textContent = error instanceof Error ? error.message : "Human check unavailable."; });
+                let challenge: HumanChallenge | null = null;
+                const picture = createHumanCheckPicture((nextChallenge, error) => {
+                    challenge = nextChallenge;
+                    answer.value = "";
+                    answer.disabled = !nextChallenge;
+                    verify.disabled = !nextChallenge;
+                    question.textContent = nextChallenge
+                        ? nextChallenge.question
+                        : error ? (error instanceof Error ? error.message : "Human check unavailable.") : "Loading human check...";
+                });
                 const verificationForm = document.createElement("div");
                 verificationForm.className = "human-verification-form";
-                verificationForm.append(question, answer, verify, status);
+                verificationForm.append(question, picture.element, answer, verify, status);
                 verify.addEventListener("click", async () => {
                     if (!challenge) return;
                     verify.disabled = true;
@@ -3425,8 +3465,9 @@ function showAccount(initialMessage = "") {
                         copy.textContent = "Online levels are unlocked for this account.";
                         verificationForm.remove();
                     } catch (error) {
+                        // Each picture works once, so show a fresh one to try again.
                         status.textContent = error instanceof Error ? error.message : "Human verification failed.";
-                        verify.disabled = false;
+                        picture.load();
                     }
                 });
                 humanVerificationSection.append(heading, copy, verificationForm);
@@ -3907,7 +3948,8 @@ function showAccount(initialMessage = "") {
             let emailVerified = false;
             let emailVerificationPanel: HTMLElement | null = null;
             let updateRegistrationSubmit = () => {};
-            let humanChallenge: { token: string; question: string } | null = null;
+            let humanChallenge: HumanChallenge | null = null;
+            let humanPicture: ReturnType<typeof createHumanCheckPicture> | null = null;
             let humanAnswer: HTMLInputElement | null = null;
             let humanChallengeStatus: HTMLElement | null = null;
             let botTrap: HTMLInputElement | null = null;
@@ -4010,20 +4052,21 @@ function showAccount(initialMessage = "") {
                 botTrap.autocomplete = "off";
                 botTrap.setAttribute("aria-hidden", "true");
                 trapLabel.append(botTrap);
-                void apiRequest<{ token: string; question: string }>("/auth/human-challenge")
-                    .then((challenge) => {
-                        humanChallenge = challenge;
-                        if (humanAnswer) {
-                            humanAnswer.disabled = false;
-                            humanAnswer.required = true;
-                            humanAnswer.placeholder = "CAPTCHA answer";
-                        }
-                        updateRegistrationSubmit();
-                        if (humanChallengeStatus) humanChallengeStatus.textContent = challenge.question;
-                    })
-                    .catch(() => {
-                        if (humanChallengeStatus) humanChallengeStatus.textContent = "Human check is unavailable right now. Retry in a moment to create an account.";
-                    });
+                humanPicture = createHumanCheckPicture((challenge, error) => {
+                    humanChallenge = challenge;
+                    if (humanAnswer) {
+                        humanAnswer.value = "";
+                        humanAnswer.disabled = !challenge;
+                        humanAnswer.required = Boolean(challenge);
+                        humanAnswer.placeholder = challenge ? "Answer" : "Loading check...";
+                    }
+                    updateRegistrationSubmit();
+                    if (humanChallengeStatus) {
+                        humanChallengeStatus.textContent = challenge
+                            ? challenge.question
+                            : error ? "Human check is unavailable right now. Choose New picture to try again." : "Loading a quick human check...";
+                    }
+                });
             }
             const passwordLabel = document.createElement("label");
             passwordLabel.textContent = "Password";
@@ -4051,7 +4094,7 @@ function showAccount(initialMessage = "") {
                 submit.classList.toggle("email-verification-pending", optionalEmailNeedsVerification);
             };
             const switchMode = createTextButton(registrationMode ? "I already have an account" : "Create a new account", () => { registrationMode = !registrationMode; render(); });
-            form.append(usernameLabel, ...(emailLabel ? [emailLabel] : []), ...(emailVerificationPanel ? [emailVerificationPanel] : []), ...(humanLabel ? [humanLabel] : []), ...(humanChallengeStatus ? [humanChallengeStatus] : []), ...(trapLabel ? [trapLabel] : []), passwordLabel, submit, message);
+            form.append(usernameLabel, ...(emailLabel ? [emailLabel] : []), ...(emailVerificationPanel ? [emailVerificationPanel] : []), ...(humanLabel ? [humanLabel] : []), ...(humanChallengeStatus ? [humanChallengeStatus] : []), ...(humanPicture ? [humanPicture.element] : []), ...(trapLabel ? [trapLabel] : []), passwordLabel, submit, message);
             form.addEventListener("submit", async (event) => {
                 event.preventDefault();
                 submit.disabled = true;
@@ -4095,6 +4138,8 @@ function showAccount(initialMessage = "") {
                 } catch (error) {
                     message.textContent = error instanceof Error ? error.message : "The account service could not complete the request.";
                     submit.disabled = false;
+                    // The server uses up a picture on every sign-up attempt.
+                    if (registrationMode) humanPicture?.load();
                 }
             });
             menu.append(form, switchMode);
