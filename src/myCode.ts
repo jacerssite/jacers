@@ -2141,7 +2141,7 @@ function showMenu() {
     holidayButton.innerHTML = `<span aria-hidden="true">🎄</span><b>Winter Orbit</b><small>Limited winter routes</small>`;
     holidayButton.setAttribute("aria-label", "Open Winter Orbit");
     holidayButton.hidden = !canAccessChristmasEvent();
-    menu.append(updateRail, accountRail, menuActions, secondaryActions, holidayButton, offlineOwnerButton);
+    menu.append(updateRail, accountRail, menuActions, secondaryActions, createHomeOnlineArea(), holidayButton, offlineOwnerButton);
     menu.append(createPageCounter()); document.body.replaceChildren(menu);
     if (sharedRoutesNeedRecoveryNotice) {
         showAccountSyncWarning("The server returned no shared routes, so this device's cached routes were kept. Check the server database before clearing this device's data.");
@@ -2161,6 +2161,74 @@ function showMenu() {
             void updateOfflineOwnerControl();
         }, 10_000);
     }
+}
+
+const HOME_ONLINE_ROLE_LABELS: Partial<Record<OnlineUser["role"], string>> = { owner: "Owner", developer: "Dev", admin: "Admin", moderator: "Mod", "level-maker": "Maker", tester: "Tester" };
+const HOME_ONLINE_VISIBLE_LIMIT = 24;
+
+// A small "who's online" panel on the home screen. Everyone sees it, signed in or not;
+// players who chose "Appear offline" are already left out by the server.
+function createHomeOnlineArea() {
+    const area = document.createElement("section");
+    area.className = "home-online";
+    area.setAttribute("aria-label", "Players online");
+    const heading = document.createElement("h2");
+    heading.className = "home-online-heading";
+    const headingDot = document.createElement("i");
+    headingDot.className = "chat-online-dot online";
+    headingDot.setAttribute("aria-hidden", "true");
+    const headingText = document.createElement("span");
+    headingText.textContent = "Players online";
+    heading.append(headingDot, headingText);
+    const status = document.createElement("p");
+    status.className = "home-online-status";
+    status.setAttribute("role", "status");
+    status.textContent = "Checking who's online...";
+    const list = document.createElement("ul");
+    list.className = "home-online-list";
+    const more = createTextButton("See everyone on the leaderboard", showLeaderboard);
+    more.classList.add("home-online-more");
+    area.append(heading, status, list, more);
+
+    const refresh = async () => {
+        try {
+            const response = await apiRequest<{ users: { id: string; username: string; role?: OnlineUser["role"] }[]; truncated: boolean }>("/presence");
+            if (!area.isConnected) return;
+            const players = response.users;
+            list.replaceChildren(...players.slice(0, HOME_ONLINE_VISIBLE_LIMIT).map((player) => {
+                const item = document.createElement("li");
+                item.className = "home-online-player";
+                const dot = document.createElement("i");
+                dot.className = "chat-online-dot online";
+                dot.setAttribute("aria-label", "Online");
+                const name = document.createElement("span");
+                name.textContent = player.username;
+                item.append(dot, name);
+                const roleLabel = player.role ? HOME_ONLINE_ROLE_LABELS[player.role] : undefined;
+                if (roleLabel) {
+                    const role = document.createElement("small");
+                    role.className = `home-online-role ${player.role}`;
+                    role.textContent = roleLabel;
+                    item.append(role);
+                }
+                return item;
+            }));
+            const hidden = players.length - Math.min(players.length, HOME_ONLINE_VISIBLE_LIMIT);
+            if (!players.length) status.textContent = "No one is online right now.";
+            else status.textContent = `${response.truncated ? "200+" : players.length} player${players.length === 1 && !response.truncated ? "" : "s"} online${hidden > 0 ? ` (showing ${HOME_ONLINE_VISIBLE_LIMIT})` : ""}`;
+        } catch (error) {
+            if (!area.isConnected) return;
+            list.replaceChildren();
+            status.textContent = "Online players are unavailable right now.";
+            console.warn("Could not load online players:", error);
+        }
+    };
+    void refresh();
+    const timer = globalThis.setInterval(() => {
+        if (!area.isConnected) { globalThis.clearInterval(timer); return; }
+        if (!document.hidden) void refresh();
+    }, 15_000);
+    return area;
 }
 
 function canAccessChristmasEvent() {

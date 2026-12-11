@@ -1845,3 +1845,14 @@ select { border-radius: var(--rv-radius-sm); }
 .prestige-guide li.done { color: #9fe3b0; }
 .prestige-guide-reward, .prestige-guide-status { margin: 6px 0; font-size: .78rem; line-height: 1.45; color: #d7e2e1; }
 .prestige-guide .prestige-ready { display: block; margin: 8px 0; }
+
+/* Home screen: players online */
+.home-online { width: min(560px, 100%); margin: 22px auto 0; padding: 12px 16px 10px; border: 1px solid #66e0ab33; border-radius: 6px; background: #0b222c99; text-align: left; }
+.home-online-heading { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: #f3f5e9; font: 600 .85rem 'Space Grotesk', sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.home-online-status { margin: 0 0 8px; color: #99b3a6; font: .7rem 'DM Mono', monospace; }
+.home-online-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; max-height: 132px; overflow-y: auto; }
+.home-online-player { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid #f3f5e922; border-radius: 999px; background: #143746aa; color: #f3f5e9; font-size: .76rem; }
+.home-online-role { color: #f6c46e; font: .62rem 'DM Mono', monospace; text-transform: uppercase; }
+.home-online-more { margin-top: 8px; font-size: .72rem; }
+.chat-list-row .chat-online-dot, .chat-conversation-heading .chat-online-dot { flex: 0 0 auto; display: inline-block; }
+.chat-conversation-heading { display: flex; align-items: center; gap: 8px; }
