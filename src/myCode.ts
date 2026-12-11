@@ -1901,6 +1901,40 @@ function openRoleQuickPanel() {
     const status = document.createElement("small");
     status.className = "role-quick-status";
     status.setAttribute("role", "status");
+    // Live snapshot of the paused level, redrawn after every quick action.
+    const stats = document.createElement("dl");
+    stats.className = "role-quick-stats";
+    const updateStats = () => {
+        const level = levels[currentLevel];
+        const collected = levelAsteroids.filter((asteroid) => asteroid.claimed).length;
+        const enemiesLeft = levelEnemies.filter((enemy) => !enemy.defeated).length
+            + levelMiniBosses.filter((miniBoss) => !miniBoss.defeated).length
+            + (boss && !boss.defeated ? 1 : 0);
+        const elapsed = gameStarted ? Math.max(0, roleQuickPanelStartedAt - levelStartedAt) : 0;
+        const entries: [string, string][] = [
+            ["Level", level?.name ?? "Unknown"],
+            ["Time", formatTime(elapsed)],
+            ["Asteroids", `${collected} / ${levelAsteroids.length}`],
+            ["Enemies", enemiesLeft ? `${enemiesLeft} left` : "All clear"],
+            ["Wallet", `${asteroidsClaimed.toLocaleString()} normal · ${specialAsteroids.toLocaleString()} special`],
+        ];
+        stats.replaceChildren(...entries.map(([label, value]) => {
+            const item = document.createElement("div");
+            const term = document.createElement("dt");
+            term.textContent = label;
+            const detail = document.createElement("dd");
+            detail.textContent = value;
+            item.append(term, detail);
+            return item;
+        }));
+    };
+    updateStats();
+    const sectionLabel = (text: string) => {
+        const label = document.createElement("h3");
+        label.className = "role-quick-section-label";
+        label.textContent = text;
+        return label;
+    };
     const form = document.createElement("form");
     form.className = "role-quick-form";
     const field = (labelText: string, value: number, max = 100000000) => {
@@ -1937,6 +1971,7 @@ function openRoleQuickPanel() {
         saveInventory(nextInventory);
         updateCurrencyHud();
         updatePowerupHud();
+        updateStats();
         status.textContent = "Your resources were updated on this device.";
         if (currentOnlineUser) void syncAccountProgress("save", true).catch((error: unknown) => { status.textContent = `Saved locally; account sync failed: ${error instanceof Error ? error.message : "online service error"}`; });
     });
@@ -1947,14 +1982,15 @@ function openRoleQuickPanel() {
         button.type = "button";
         button.className = "text-button";
         button.textContent = text;
+        const run = () => { action(); updateStats(); };
         button.addEventListener("click", () => {
             if (confirmText) {
                 void showActionDialog({ title: "Confirm action", description: confirmText, confirmLabel: text, danger: true }).then((dialog) => {
-                    if (dialog.confirmed) action();
+                    if (dialog.confirmed) run();
                 });
                 return;
             }
-            action();
+            run();
         });
         levelActions.append(button);
         return button;
@@ -1991,6 +2027,18 @@ function openRoleQuickPanel() {
         document.querySelectorAll<HTMLElement>(".enemy, .mini-boss, .boss").forEach((item) => item.classList.add("defeated"));
         status.textContent = "Current enemies and bosses marked defeated.";
     }, "Clear all enemies and bosses in this level?");
+    const reloadValues = document.createElement("button");
+    reloadValues.type = "button";
+    reloadValues.className = "text-button role-quick-reload";
+    reloadValues.textContent = "Refresh values";
+    reloadValues.addEventListener("click", () => {
+        const current = getInventory();
+        claims.value = String(asteroidsClaimed);
+        special.value = String(specialAsteroids);
+        powerupInputs.forEach(([kind, input]) => { input.value = String(current[kind]); });
+        updateStats();
+        status.textContent = "Values reloaded from your current profile.";
+    });
     const footer = document.createElement("div");
     footer.className = "role-quick-footer";
     const full = actionButton(isOwner ? "Open owner control center" : "Open control center", () => {
@@ -2002,11 +2050,11 @@ function openRoleQuickPanel() {
     full.classList.add("role-quick-full");
     const close = document.createElement("button");
     close.type = "button";
-    close.className = "text-button";
+    close.className = "menu-button role-quick-return";
     close.textContent = "Return to level";
     close.addEventListener("click", closeRoleQuickPanel);
-    footer.append(close);
-    panel.append(heading, description, form, levelActions, status, footer);
+    footer.append(reloadValues, full, close);
+    panel.append(heading, description, stats, sectionLabel("Your resources"), form, sectionLabel("Level shortcuts"), levelActions, status, footer);
     overlay.append(panel);
     overlay.addEventListener("click", (event) => { if (event.target === overlay) closeRoleQuickPanel(); });
     overlay.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); closeRoleQuickPanel(); } });
@@ -6077,11 +6125,24 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
     const settingsIds = new Set(sections.map((section) => section.id));
     const saveIds = new Set(["rewards", "abilities", "profile", "cosmetics", "levels"]);
     const initialized = new Set<string>();
+    const refreshedAt = new Map<string, Date>();
+    let currentSectionId = "";
+    const refreshedLabel = document.createElement("small");
+    refreshedLabel.className = "tester-refreshed-at";
+    refreshedLabel.setAttribute("aria-live", "polite");
+    const showRefreshedTime = () => {
+        const time = refreshedAt.get(currentSectionId);
+        refreshedLabel.textContent = time ? `Updated ${time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "";
+    };
+    const markRefreshed = (id: string) => {
+        refreshedAt.set(id, new Date());
+        if (id === currentSectionId) showRefreshedTime();
+    };
     const loadOnce = (id: string, panel: HTMLElement, load: () => Promise<void>) => {
         if (initialized.has(id)) return;
         initialized.add(id);
         panel.textContent = "Loading...";
-        void load().catch((error: unknown) => {
+        void load().then(() => markRefreshed(id)).catch((error: unknown) => {
             initialized.delete(id);
             const message = document.createElement("p");
             message.className = "tester-error";
@@ -6116,7 +6177,83 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
     sectionGroup.className = "eyebrow";
     const sectionTitle = document.createElement("h2");
     const sectionDescription = document.createElement("p");
-    sectionHeader.append(sectionGroup, sectionTitle, sectionDescription);
+    const refreshBar = document.createElement("div");
+    refreshBar.className = "tester-refresh-bar";
+    const refreshButton = createTextButton("Refresh", () => void refreshCurrentSection());
+    refreshButton.classList.add("tester-refresh-button");
+    refreshButton.title = "Reload this section from the latest saved data";
+    refreshBar.append(refreshedLabel, refreshButton);
+    const sectionHeading = document.createElement("div");
+    sectionHeading.className = "tester-section-heading";
+    sectionHeading.append(sectionGroup, sectionTitle, sectionDescription);
+    sectionHeader.append(sectionHeading, refreshBar);
+    // Server-backed sections reload from the API; everything else (local
+    // settings, titles, holiday tools) is redrawn from the saved state.
+    const isServerSection = (section: ControlSection) => Boolean(section.onOpen) && !settingsIds.has(section.id) && section.id !== "holiday-updates";
+    // Lists that other staff change while this page is open reload quietly
+    // every 30 seconds. The player list is left out: it already polls
+    // presence and keeps its own search state.
+    const autoRefreshLoaders: Record<string, (container: HTMLElement) => Promise<void>> = {
+        reports: renderAdminChatReports,
+        "moderation-log": renderAdminModerationLog,
+    };
+    async function reloadSharedSettings() {
+        if (isOfflineOwner) return;
+        const keepsLocalOverride = (!isOwner || !publishesOwnerChanges()) && Boolean(localStorage.getItem("orbit-tester-game-config"));
+        const response = await apiRequest<{ config: GameConfig }>("/game-config");
+        if (!keepsLocalOverride && isUsableGameConfig(response.config)) {
+            gameConfig = response.config;
+            configurePortalDistribution();
+        }
+    }
+    async function refreshCurrentSection() {
+        const section = sections.find((candidate) => candidate.id === currentSectionId);
+        if (!section) return;
+        if (isServerSection(section)) {
+            initialized.delete(section.id);
+            section.onOpen?.();
+            return;
+        }
+        if (testerSettingsDraft.size) {
+            const dialog = await showActionDialog({
+                title: "Discard unsaved changes?",
+                description: "Refreshing reloads the saved settings. Changes you have not saved in this Control Center will be lost.",
+                confirmLabel: "Discard and refresh",
+                danger: true,
+            });
+            if (!dialog.confirmed) return;
+        }
+        refreshButton.disabled = true;
+        refreshedLabel.textContent = "Refreshing...";
+        try {
+            await reloadSharedSettings();
+        } catch (error) {
+            refreshButton.disabled = false;
+            refreshedLabel.textContent = error instanceof Error ? `Could not refresh: ${error.message}` : "Could not refresh.";
+            return;
+        }
+        testerSettingsDraft.clear();
+        await showTesterPanel(selectedWorld);
+    }
+    const autoRefreshTimer = window.setInterval(() => {
+        if (!menu.isConnected) {
+            window.clearInterval(autoRefreshTimer);
+            return;
+        }
+        const id = currentSectionId;
+        const load = autoRefreshLoaders[id];
+        const section = sections.find((candidate) => candidate.id === id);
+        if (!load || !section || !initialized.has(id) || document.hidden) return;
+        // Never swap content out from under someone who is typing or has a
+        // confirmation open.
+        if (section.panel.contains(document.activeElement) || document.querySelector(".action-dialog-overlay")) return;
+        const staging = document.createElement("section");
+        void load(staging).then(() => {
+            if (!menu.isConnected || currentSectionId !== id || section.panel.contains(document.activeElement)) return;
+            section.panel.replaceChildren(...staging.childNodes);
+            markRefreshed(id);
+        }).catch((error: unknown) => console.error("Control center auto-refresh failed:", error));
+    }, 30000);
     form.replaceChildren(...sections.filter((section) => settingsIds.has(section.id)).map((section) => section.panel), saveFooter);
     content.append(sectionHeader, worldTabs, form, accountManagement, reportManagement, moderationLogManagement, moderationSettingsManagement, codeManagement, messageManagement, chatFilterManagement, updateLogManagement, titleManagement, holidayManagement);
     const navigation = createControlNavigation(sections, (section) => selectSection(section.id));
@@ -6130,6 +6267,9 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
         sectionGroup.textContent = selected.group.toUpperCase();
         sectionTitle.textContent = selected.title;
         sectionDescription.textContent = selected.description;
+        currentSectionId = id;
+        if (!isServerSection(selected) && !refreshedAt.has(id)) refreshedAt.set(id, new Date());
+        showRefreshedTime();
         navigation.select(id);
         localStorage.setItem("orbit-owner-panel-tab", id);
         selected.onOpen?.();
