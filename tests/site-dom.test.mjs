@@ -7,6 +7,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 import { build } from "vite";
 import { DEFAULT_GAME_CONFIG, validateUpdateLog } from "../server/game-data.mjs";
 import { TRUSTED_LEVEL_REWARDS } from "../server/reward-events.mjs";
+import { getSuspiciousPlayerMutation } from "../server/player-progress.mjs";
 
 let clientScript;
 let siteStyles;
@@ -529,6 +530,91 @@ test("Prestige is offered after every normal route is complete without a Prestig
     assert.equal([...complete.document.querySelectorAll(".level-button")].some((button) => button.textContent.includes("Prestige Gate")), false);
   } finally {
     complete.dom.window.close();
+  }
+});
+
+const NORMAL_ROUTE_INDICES = [
+  ...Array.from({ length: 12 }, (_, index) => index),
+  18,
+  19,
+  ...Array.from({ length: 6 }, (_, index) => index + 30),
+];
+
+test("account progress explains how to prestige and how far the player is", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  const progress = Object.fromEntries(NORMAL_ROUTE_INDICES.slice(0, 5).map((index) => [`orbit-level-complete-${index}`, "1"]));
+  const { dom, document, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    clickButton(document, "Pilot_7");
+    const guide = document.querySelector('[data-control-section="overview"] .prestige-guide');
+    assert.ok(guide, "The progress overview should include a prestige guide");
+    const text = guide.textContent;
+    assert.match(text, /How to prestige/);
+    assert.match(text, /Clear every normal route.*5\/20/);
+    assert.match(text, /Prestige now/);
+    assert.match(text, /kept/i, "The guide should say what survives a prestige");
+    assert.match(text, /prestige planet/i, "The guide should say what prestige 1 unlocks");
+    assert.match(text, /15 normal routes left/);
+    assert.equal([...guide.querySelectorAll("button")].some((button) => button.textContent === "Prestige now"), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("a player who clears every normal route can prestige and the server accepts the save", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  let stored = {
+    ...Object.fromEntries(NORMAL_ROUTE_INDICES.map((index) => [`orbit-level-complete-${index}`, "1"])),
+    "orbit-level-3": "1",
+    "orbit-best-3": "41000",
+    "orbit-asteroids-3": "[0,1]",
+    "orbit-claims": "120",
+    "orbit-special-claims": "6",
+    "orbit-level-complete-12": "1",
+    "orbit-key-eclipse": "1",
+  };
+  const rejections = [];
+  const { dom, document, window, errors } = await createPage({
+    "/api/auth/session": { user },
+    "GET /api/account/progress": () => ({ progress: stored }),
+    "PUT /api/account/progress": ({ init }) => {
+      const { progress } = JSON.parse(init.body);
+      const problem = getSuspiciousPlayerMutation(stored, progress, "player");
+      if (problem) { rejections.push(problem); return { status: 403, json: { error: problem } }; }
+      stored = progress;
+      return { progress };
+    },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    clickButton(document, "Pilot_7");
+    const readyGuide = document.querySelector(".prestige-guide");
+    assert.match(readyGuide.textContent, /20\/20/);
+    assert.match(readyGuide.textContent, /Ready/);
+    const guideButton = [...readyGuide.querySelectorAll("button")].find((button) => button.textContent === "Prestige now");
+    assert.ok(guideButton, "A ready player should be able to start prestige from the guide");
+    guideButton.click();
+    clickButton(document, "Confirm prestige");
+    await waitFor(() => window.localStorage.getItem("orbit-prestige") === "1", "Prestige did not complete", 3000);
+    assert.deepEqual(rejections, [], "The server anti-cheat check should accept the prestige reset");
+    assert.equal(stored["orbit-prestige"], "1", "Prestige 1 should be saved to the account");
+    assert.equal(stored["orbit-claims"], "0");
+    assert.equal(stored["orbit-special-claims"], "0");
+    assert.equal(stored["orbit-level-complete-3"], undefined, "Normal routes reset");
+    assert.equal(stored["orbit-level-complete-12"], "1", "Non-normal route progress is kept");
+    assert.equal(stored["orbit-key-eclipse"], "1", "Secret keys are kept");
+    await waitFor(() => [...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Launch mission"), "Main menu did not return after prestige");
+    clickButton(document, "Launch mission");
+    const planet = [...document.querySelectorAll("button")].find((button) => button.textContent.startsWith("Fly to prestige planet"));
+    assert.ok(planet && !planet.disabled, "Prestige 1 should open the prestige planet");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
   }
 });
 
