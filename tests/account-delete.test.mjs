@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import crypto from "node:crypto";
 import { MongoClient, ObjectId } from "mongodb";
 
 test("players can delete their own account only with their password and typed username", async () => {
@@ -92,9 +93,15 @@ test("players can delete their own account only with their password and typed us
     const jsonHeaders = { origin, "content-type": "application/json" };
     const credentials = { username: "Leaving_Pilot", password: "private-test-password" };
 
-    const challenge = await (await request("auth/human-challenge", { headers: { origin } })).json();
-    const values = [...challenge.question.matchAll(/\d+/g)].map(([value]) => Number(value));
-    const answer = challenge.mode === "captcha" ? challenge.question.match(/([A-Z2-9]{6})$/)?.[1] : String(values[0] + values[1]);
+    const originalRandomInt = crypto.randomInt;
+    crypto.randomInt = (min, max) => (max === undefined ? 0 : min);
+    let challenge;
+    try {
+      challenge = await (await request("auth/human-challenge", { headers: { origin } })).json();
+    } finally {
+      crypto.randomInt = originalRandomInt;
+    }
+    const answer = challenge.mode === "captcha" ? "AAAAAA" : "4";
     await new Promise((resolve) => setTimeout(resolve, 1250));
     const registered = await request("auth/register", {
       method: "POST", headers: jsonHeaders,

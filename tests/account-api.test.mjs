@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import crypto from "node:crypto";
 import { MongoClient, ObjectId } from "mongodb";
 
 test("account registration, progress, privacy, logout, and login work together", async () => {
@@ -97,13 +98,34 @@ test("account registration, progress, privacy, logout, and login work together",
     assert.equal(forbidden.status, 403);
     const missingChallenge = await request("auth/register", { method: "POST", headers: jsonHeaders, body: JSON.stringify(credentials) });
     assert.equal(missingChallenge.status, 400);
-    const humanChallenge = await request("auth/human-challenge", { headers: { origin } });
+    // A real challenge must not reveal its answer anywhere a bot could read it.
+    const publicChallenge = await (await request("auth/human-challenge", { headers: { origin } })).json();
+    assert.match(publicChallenge.image, /^data:image\/png;base64,/);
+    assert.doesNotMatch(publicChallenge.question, /[A-Z2-9]{6}|\d\s*\+\s*\d/);
+    const tokenPayload = JSON.parse(Buffer.from(publicChallenge.token.split(".")[0], "base64url").toString("utf8"));
+    assert.equal(tokenPayload.version, 2);
+    assert.equal(tokenPayload.question, undefined);
+    assert.equal(Object.keys(publicChallenge).includes("answer"), false);
+
+    // Pin the server's random numbers so this test knows the answer: the
+    // captcha becomes AAAAAA and the sum becomes 2 + 2.
+    const originalRandomInt = crypto.randomInt;
+    crypto.randomInt = (min, max) => (max === undefined ? 0 : min);
+    let humanChallenge;
+    try {
+      humanChallenge = await request("auth/human-challenge", { headers: { origin } });
+    } finally {
+      crypto.randomInt = originalRandomInt;
+    }
     assert.equal(humanChallenge.status, 200);
     const challenge = await humanChallenge.json();
-    const values = [...challenge.question.matchAll(/\d+/g)].map(([value]) => Number(value));
-    const captchaAnswer = challenge.mode === "captcha"
-      ? challenge.question.match(/([A-Z2-9]{6})$/)?.[1]
-      : String(values[0] + values[1]);
+    const captchaAnswer = challenge.mode === "captcha" ? "AAAAAA" : "4";
+    const wrongAnswer = await request("auth/register", {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ ...credentials, humanChallenge: { token: publicChallenge.token, answer: "AAAAAA" } }),
+    });
+    assert.equal(wrongAnswer.status, 400, "A guessed answer for a different picture must be refused");
     await new Promise((resolve) => setTimeout(resolve, 1250));
     const registered = await request("auth/register", {
       method: "POST",

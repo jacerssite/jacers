@@ -1,6 +1,7 @@
 // — Vslxped
 import "dotenv/config";
 import crypto from "node:crypto";
+import { CAPTCHA_ALPHABET, renderHumanCheckImage } from "./human-captcha.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express from "express";
@@ -446,21 +447,34 @@ function createHumanChallenge(settings = DEFAULT_MODERATION_SETTINGS) {
   const mode = settings.humanChallengeMode === "math" ? "math" : "captcha";
   const left = crypto.randomInt(2, 10);
   const right = crypto.randomInt(2, 10);
-  const captchaAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const captcha = Array.from({ length: 6 }, () => captchaAlphabet[crypto.randomInt(captchaAlphabet.length)]).join("");
+  const captcha = Array.from({ length: 6 }, () => CAPTCHA_ALPHABET[crypto.randomInt(CAPTCHA_ALPHABET.length)]).join("");
   const answer = mode === "math" ? String(left + right) : captcha;
   const issuedAt = Date.now();
+  const nonce = crypto.randomBytes(16).toString("base64url");
+  // The answer only ever leaves the server as pixels in `image`. The token
+  // holds a keyed hash, so it can't be read or brute-forced without the secret.
   const payload = {
-    version: 1,
+    version: 2,
     mode,
-    question: mode === "math" ? `What is ${left} + ${right}?` : `Type this CAPTCHA code: ${captcha}`,
-    answerHash: crypto.createHash("sha256").update(answer).digest("hex"),
+    nonce,
+    answerHash: humanAnswerHash(nonce, answer),
     issuedAt,
     expiresAt: issuedAt + humanChallengeTtlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signature = crypto.createHmac("sha256", humanChallengeSecret).update(encoded).digest("base64url");
-  return { token: `${encoded}.${signature}`, mode, question: payload.question, issuedAt, expiresAt: payload.expiresAt };
+  return {
+    token: `${encoded}.${signature}`,
+    mode,
+    question: mode === "math" ? "Solve the sum in the picture." : "Type the 6 characters in the picture.",
+    image: renderHumanCheckImage(mode === "math" ? `${left}+${right}=?` : captcha),
+    issuedAt,
+    expiresAt: payload.expiresAt,
+  };
+}
+
+function humanAnswerHash(nonce, answer) {
+  return crypto.createHmac("sha256", humanChallengeSecret).update(`human-answer\u0000${nonce}\u0000${answer}`).digest("hex");
 }
 
 function verifyHumanChallenge(value) {
@@ -474,15 +488,17 @@ function verifyHumanChallenge(value) {
   if (suppliedBytes.length !== expectedBytes.length || !crypto.timingSafeEqual(suppliedBytes, expectedBytes)) return false;
   let payload;
   try { payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")); } catch { return false; }
-  // Accept previously issued math challenges during a rolling deployment.
-  const mode = payload?.mode === undefined ? "math" : payload.mode;
-  if (payload?.version !== 1 || !["math", "captcha"].includes(mode) || typeof payload.answerHash !== "string" || !Number.isSafeInteger(payload.issuedAt) || !Number.isSafeInteger(payload.expiresAt)) return false;
+  // Version 1 tokens carried the answer in readable form, so they are no
+  // longer accepted; anyone holding one just gets a fresh picture.
+  const mode = payload?.mode;
+  if (payload?.version !== 2 || !["math", "captcha"].includes(mode) || typeof payload.nonce !== "string" || typeof payload.answerHash !== "string" || !Number.isSafeInteger(payload.issuedAt) || !Number.isSafeInteger(payload.expiresAt)) return false;
   const now = Date.now();
   if (payload.issuedAt > now || now - payload.issuedAt < humanChallengeMinAgeMs || payload.expiresAt <= now) return false;
   const answer = value.answer.trim().replace(/\s+/g, "").toUpperCase();
   if (mode === "math" ? !/^\d{1,3}$/.test(answer) : !/^[A-Z2-9]{6}$/.test(answer)) return false;
-  const answerHash = crypto.createHash("sha256").update(answer).digest("hex");
-  return answerHash === payload.answerHash;
+  const expected = Buffer.from(humanAnswerHash(payload.nonce, answer));
+  const supplied = Buffer.from(payload.answerHash);
+  return expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
 }
 
 function consumeHumanChallenge(value) {
