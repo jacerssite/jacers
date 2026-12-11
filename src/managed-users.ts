@@ -31,8 +31,8 @@ export async function loadManagedUsers(container: HTMLElement, options: ManagedU
     status.className = "tester-error";
     status.setAttribute("role", "status");
     status.textContent = "Loading player accounts...";
-    const refresh = createTextButton("Refresh accounts", () => { void loadManagedUsers(container, options); });
-    container.append(heading, description, refresh, status);
+    // Reloading is done from the Control Center header's Refresh button.
+    container.append(heading, description, status);
     try {
         const { users } = await apiRequest<{ users: ManagedUser[] }>("/admin/users");
         let profileTitles = PROFILE_TITLES;
@@ -360,7 +360,7 @@ export async function loadManagedUsers(container: HTMLElement, options: ManagedU
                     levelSection.querySelectorAll<HTMLInputElement>("input[data-level-access]").forEach((input) => {
                         const index = Number(input.dataset.levelAccess);
                         const level = levels[index];
-                        if (!level) throw new Error("A selected level is no longer available. Refresh accounts and try again.");
+                        if (!level) throw new Error("A selected level is no longer available. Press Refresh and try again.");
                         const key = level.secret
                             ? level.secretId
                                 ? `orbit-key-${level.secretId}`
