@@ -681,6 +681,70 @@ test("a player who clears every normal route can prestige and the server accepts
   }
 });
 
+test("the home screen shows who is online to every visitor", async () => {
+  const { dom, document, errors } = await createPage({
+    "/api/presence": { users: [{ id: "a1", username: "AcePilot", role: "player" }, { id: "b2", username: "Nova", role: "moderator" }], truncated: false },
+  });
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    const area = document.querySelector(".home-screen .home-online");
+    assert.ok(area, "Signed-out visitors should see the players-online area");
+    await waitFor(() => /2 players online/.test(area.textContent), "Online count did not load");
+    const names = [...area.querySelectorAll(".home-online-player > span")].map((item) => item.textContent);
+    assert.deepEqual(names, ["AcePilot", "Nova"]);
+    assert.equal(area.querySelector(".home-online-role.moderator")?.textContent, "Mod", "Staff roles are labelled");
+    assert.equal(area.querySelectorAll(".home-online-player .chat-online-dot.online").length, 2, "Each online player gets a green dot");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+
+  const empty = await createPage();
+  try {
+    await waitFor(() => empty.document.querySelector(".home-screen .home-online"), "Online area missing");
+    await waitFor(() => /No one is online/.test(empty.document.querySelector(".home-online").textContent), "Empty state did not show");
+  } finally {
+    empty.dom.window.close();
+  }
+});
+
+test("DMs show a green dot for online friends and a grey dot for offline friends", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  const friends = [
+    { userId: "f1", username: "AcePilot", role: "player", title: "", isOnline: true, unread: 0 },
+    { userId: "f2", username: "Bolt", role: "player", title: "", isOnline: false, unread: 0 },
+  ];
+  const conversation = (userId, username, isOnline) => ({ id: `p-${userId}`, userId, username, role: "player", isOnline, lastMessagePreview: "hey", lastMessageAt: null, unread: 0 });
+  const { dom, document, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/friends": { friends, incoming: [], outgoing: [] },
+    "/api/chat/global": { messages: [] },
+    "/api/chat/conversations": { conversations: [conversation("f1", "AcePilot", true), conversation("f2", "Bolt", false), conversation("s3", "Stranger", true)] },
+    "/api/chat/conversations/f1/messages": { messages: [] },
+  });
+  try {
+    await waitFor(() => document.querySelector(".chat-launch-button:not([hidden])"), "Chat launcher did not appear");
+    document.querySelector(".chat-launch-button").click();
+    await waitFor(() => document.querySelector(".chat-composer textarea"), "Chat did not open");
+    document.querySelector('.chat-tab[data-tab="chats"]').click();
+    const row = (name) => [...document.querySelectorAll(".chat-panel-content .chat-list-row")].find((item) => item.querySelector(".chat-player-name")?.textContent.startsWith(name));
+    await waitFor(() => row("AcePilot") && row("Bolt"), "DM list did not load");
+    const aceDot = row("AcePilot").querySelector(".chat-online-dot");
+    const boltDot = row("Bolt").querySelector(".chat-online-dot");
+    assert.ok(aceDot?.classList.contains("online"), "Online friend shows a green dot");
+    assert.equal(aceDot.getAttribute("aria-label"), "Online");
+    assert.ok(boltDot && !boltDot.classList.contains("online"), "Offline friend shows a grey dot");
+    assert.equal(boltDot.getAttribute("aria-label"), "Offline");
+    assert.equal(row("Stranger").querySelector(".chat-online-dot"), null, "Only friends show online status in DMs");
+    row("AcePilot").querySelector(".chat-player-name").click();
+    await waitFor(() => document.querySelector(".chat-panel-content h3 .chat-online-dot.online"), "Open conversation should show the friend's online dot");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("global chat remains usable when the friends snapshot is unavailable", async () => {
   const user = { username: "Pilot_7", role: "player", appearOffline: false, leaderboardOptIn: true, allowFriendRequests: true };
   const globalMessages = [];

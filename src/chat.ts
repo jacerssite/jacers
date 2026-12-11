@@ -122,6 +122,27 @@ export function createChat(context: ChatContext) {
     };
 
     const content = () => panel?.querySelector<HTMLElement>(".chat-panel-content") ?? null;
+    // Friends' online status: green when online, grey when offline. Only friends get a dot;
+    // the server already reports friends who chose "Appear offline" as offline.
+    const friendOnlineStatus = (userId: string): boolean | null => {
+        const friend = snapshot.friends.find((item) => item.userId === userId);
+        if (!friend) return null;
+        return friend.isOnline;
+    };
+    const makePresenceDot = (online: boolean) => {
+        const dot = document.createElement("i");
+        dot.className = `chat-online-dot${online ? " online" : ""}`;
+        dot.setAttribute("aria-label", online ? "Online" : "Offline");
+        dot.title = online ? "Online" : "Offline";
+        return dot;
+    };
+    const updateConversationPresence = () => {
+        const heading = content()?.querySelector<HTMLElement>(".chat-conversation-heading");
+        if (!heading || !activeUserId) return;
+        heading.querySelector(".chat-online-dot")?.remove();
+        const online = friendOnlineStatus(activeUserId);
+        if (online !== null) heading.prepend(makePresenceDot(online));
+    };
     const renderFriends = () => {
         const target = content(); if (!target) return;
         target.replaceChildren();
@@ -131,7 +152,7 @@ export function createChat(context: ChatContext) {
             const avatar = document.createElement("span"); avatar.className = "chat-avatar"; avatar.textContent = friend.username.slice(0, 1).toUpperCase();
             const name = document.createElement("button"); name.type = "button"; name.className = "chat-player-name"; name.textContent = friend.username; name.append(makeRole(friend.role));
             name.addEventListener("click", () => context.onProfile?.(friend.userId));
-            const dot = document.createElement("i"); dot.className = `chat-online-dot${friend.isOnline ? " online" : ""}`; dot.setAttribute("aria-label", friend.isOnline ? "Online" : "Offline");
+            const dot = makePresenceDot(friend.isOnline);
             const message = document.createElement("button"); message.type = "button"; message.className = "chat-action-button"; message.textContent = "Message"; message.addEventListener("click", () => openConversation(friend.userId, friend.username));
             row.append(avatar, dot, name, message); if (friend.unread) { const badge = document.createElement("b"); badge.className = "chat-row-unread"; badge.textContent = String(friend.unread); row.append(badge); }
             target.append(row);
@@ -168,7 +189,10 @@ export function createChat(context: ChatContext) {
             const avatar = document.createElement("span"); avatar.className = "chat-avatar"; avatar.textContent = conversation.username.slice(0, 1).toUpperCase();
             const name = document.createElement("button"); name.type = "button"; name.className = "chat-player-name"; name.textContent = conversation.username; name.append(makeRole(conversation.role)); name.addEventListener("click", () => openConversation(conversation.userId, conversation.username));
             const preview = document.createElement("small"); preview.textContent = `${conversation.lastMessagePreview || "No messages yet"}${conversation.lastMessageAt ? ` · ${ageLabel(conversation.lastMessageAt)}` : ""}`;
-            row.append(avatar, name, preview); if (conversation.unread) { const badge = document.createElement("b"); badge.className = "chat-row-unread"; badge.textContent = String(conversation.unread); row.append(badge); } target.append(row);
+            const online = friendOnlineStatus(conversation.userId);
+            row.append(avatar);
+            if (online !== null) row.append(makePresenceDot(online));
+            row.append(name, preview); if (conversation.unread) { const badge = document.createElement("b"); badge.className = "chat-row-unread"; badge.textContent = String(conversation.unread); row.append(badge); } target.append(row);
         });
     };
     const renderPlaceholder = (message: string) => { saveCurrentDraft(); activeView = null; const target = content(); if (!target) return; target.replaceChildren(); const empty = document.createElement("p"); empty.className = "chat-empty-state"; empty.textContent = message; target.append(empty); };
@@ -247,9 +271,11 @@ export function createChat(context: ChatContext) {
         target.replaceChildren();
         const back = document.createElement("button"); back.type = "button"; back.className = "chat-back-button"; back.textContent = "‹ Back"; back.addEventListener("click", () => { activeUserId = null; clearTimers(); renderTab(); });
         const heading = document.createElement("h3"); heading.textContent = mode === "global" ? "Global chat" : activeName;
+        if (mode === "direct") heading.className = "chat-conversation-heading";
         if (mode === "global") back.hidden = true;
         const typingIndicator = document.createElement("small"); typingIndicator.className = "chat-typing-indicator"; typingIndicator.hidden = mode !== "direct" || !activeTyping; typingIndicator.textContent = activeTyping ? `${activeName} is typing...` : "";
         target.append(back, heading, typingIndicator);
+        if (mode === "direct") updateConversationPresence();
         const list = document.createElement("div"); list.className = "chat-message-list";
         messages.forEach((message) => {
             const mine = message.sender === context.getUser()?.username;
@@ -479,7 +505,10 @@ export function createChat(context: ChatContext) {
         if (!activeUserId || !panel || panel.hidden) return;
         try {
             const suffix = after && lastMessageId ? `?after=${encodeURIComponent(lastMessageId)}` : "";
+            const requestedUserId = activeUserId;
             const response = await apiRequest<{ messages: ChatMessage[]; typing?: boolean; readAt?: string | null }>(`/chat/conversations/${encodeURIComponent(activeUserId)}/messages${suffix}`);
+            // The player may have gone back or opened another chat while this was loading.
+            if (activeUserId !== requestedUserId || activeView === "global") return;
             const previousLength = conversationMessages.length;
             let readStateChanged = false;
             const readAt = response.readAt ?? null;
@@ -504,6 +533,8 @@ export function createChat(context: ChatContext) {
         try {
             const suffix = after && globalLastMessageId ? `?after=${encodeURIComponent(globalLastMessageId)}` : "";
             const response = await apiRequest<{ messages: ChatMessage[] }>(`/chat/global${suffix}`);
+            // Switching to DMs while this loads must not paint global chat over the new tab.
+            if (activeView !== "global" || tab !== "global") return;
             const previousLength = globalMessages.length;
             if (after && globalLastMessageId) {
                 const known = new Set(globalMessages.map((message) => message.id));
@@ -519,6 +550,7 @@ export function createChat(context: ChatContext) {
         activeUserId = null; activeName = "Global chat"; activeView = "global"; globalLastMessageId = "";
         renderConversation(globalMessages, "global");
         await loadGlobalMessages(false);
+        if (activeView !== "global" || tab !== "global") return;
         startSnapshotPolling();
         pollTimer = globalThis.setInterval(() => { if (!document.hidden) void loadGlobalMessages(true); }, 2500);
     };
@@ -528,7 +560,7 @@ export function createChat(context: ChatContext) {
         if (notification.kind === "direct" && notification.conversationUserId) void openConversation(notification.conversationUserId, notification.sender);
         else { tab = "global"; activeView = null; renderTab(); }
     };
-    const refreshSnapshot = async () => { if (!context.getUser() || !panel || panel.hidden) return; try { snapshot = await loadFriends(); const result = await apiRequest<{ conversations: ChatConversation[] }>("/chat/conversations"); conversations = result.conversations; setUnread(snapshot.incoming.length, conversations.reduce((sum, item) => sum + item.unread, 0)); if (!activeUserId && activeView !== "global") renderTab(); } catch (error) { const target = content(); if (target && !target.querySelector(".chat-composer textarea")) target.textContent = error instanceof Error ? error.message : "Chat is unavailable."; } };
+    const refreshSnapshot = async () => { if (!context.getUser() || !panel || panel.hidden) return; try { snapshot = await loadFriends(); const result = await apiRequest<{ conversations: ChatConversation[] }>("/chat/conversations"); conversations = result.conversations; setUnread(snapshot.incoming.length, conversations.reduce((sum, item) => sum + item.unread, 0)); if (!activeUserId && activeView !== "global") renderTab(); else updateConversationPresence(); } catch (error) { const target = content(); if (target && !target.querySelector(".chat-composer textarea")) target.textContent = error instanceof Error ? error.message : "Chat is unavailable."; } };
 
     const mount = () => {
         if (button?.isConnected) return;
