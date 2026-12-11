@@ -71,7 +71,11 @@ let playerX = 120;
 let playerY = 300;
 let verticalSpeed = 0;
 let jumpCount = 0;
-let lastJumpInputAt = 0;
+let lastJumpInputAt = Number.NEGATIVE_INFINITY;
+// A jump pressed while out of jumps is remembered briefly and spent on touchdown,
+// so a press a few frames early is not silently dropped.
+let bufferedJumpUntil = 0;
+const JUMP_BUFFER_MS = 140;
 let lastManualMovementAt = 0;
 let asteroidsClaimed = Number(localStorage.getItem("orbit-claims") ?? "0");
 let specialAsteroids = Number(localStorage.getItem("orbit-special-claims") ?? "0");
@@ -6744,7 +6748,7 @@ function startGame(levelIndex = currentLevel) {
         void syncAccountProgress("save").catch((error: unknown) => console.error("Could not save the last started level:", error));
     }
     buildLevel(currentLevel);
-    playerX = 120; playerY = FLOOR_Y; verticalSpeed = 0; jumpCount = 0; lastJumpInputAt = 0; lastManualMovementAt = 0; projectiles = []; trailElement = []; trailPositions = []; trailDirection = 1; trailActive = false; snowfallTrailSettling = false; projectileTimer = 0; trailTimer = 0; playerShotTimer = 0; shieldCharges = 0; boostTimer = 0; rapidTimer = 0; rapidUntil = 0; rapidCannonUntil = 0; cannonTimer = 0; gameStarted = false; gameActive = true; previousPlayerY = playerY; levelStartedAt = performance.now(); elapsedMilliseconds = 0; usedAbilities = new Set<string>(); powerupUsesThisLevel = { shield: 0, boost: 0, rapid: 0, cannon: 0, star: 0 }; starPowerupActive = false; starPowerupTimer = 0; starPowerupElement = null; resetFlippedVisualState(); portalCooldownUntil = 0; lastFrameTimestamp = 0; currentFrameScale = 1; hudUpdateFrames = 0;
+    playerX = 120; playerY = FLOOR_Y; verticalSpeed = 0; jumpCount = 0; lastJumpInputAt = Number.NEGATIVE_INFINITY; bufferedJumpUntil = 0; lastManualMovementAt = 0; projectiles = []; trailElement = []; trailPositions = []; trailDirection = 1; trailActive = false; snowfallTrailSettling = false; projectileTimer = 0; trailTimer = 0; playerShotTimer = 0; shieldCharges = 0; boostTimer = 0; rapidTimer = 0; rapidUntil = 0; rapidCannonUntil = 0; cannonTimer = 0; gameStarted = false; gameActive = true; previousPlayerY = playerY; levelStartedAt = performance.now(); elapsedMilliseconds = 0; usedAbilities = new Set<string>(); powerupUsesThisLevel = { shield: 0, boost: 0, rapid: 0, cannon: 0, star: 0 }; starPowerupActive = false; starPowerupTimer = 0; starPowerupElement = null; resetFlippedVisualState(); portalCooldownUntil = 0; lastFrameTimestamp = 0; currentFrameScale = 1; hudUpdateFrames = 0;
     activeRunProof = null;
     const proofSequence = ++runProofSequence;
     if (!isLevelMakerPreview && currentOnlineUser) void requestRunProof(level.name, proofSequence);
@@ -7245,7 +7249,7 @@ function exitSecretBossRoom() {
 
 function createControls() {
     const controls = document.createElement("nav"); controls.className = "controls"; controls.setAttribute("aria-label", "Game controls");
-    controls.append(createDirectionalHoldButton("left", "←"), createButton("jump", "↑", jump), createButton("down", "↓", moveDown), createDirectionalHoldButton("right", "→"), createHoldButton("shoot", "✦", shoot), createButton("restart", "↻", () => startGame(currentLevel)), createButton("exit", "Exit", showLevelMenu));
+    controls.append(createDirectionalHoldButton("left", "←"), createPressButton("jump", "↑", jump), createPressButton("down", "↓", moveDown), createDirectionalHoldButton("right", "→"), createHoldButton("shoot", "✦", shoot), createButton("restart", "↻", () => startGame(currentLevel)), createButton("exit", "Exit", showLevelMenu));
     const hint = document.createElement("small");
     hint.className = "controls-key-hint";
     hint.textContent = `Controls: Left ${formatControlBinding(controlBindings.left)} · Right ${formatControlBinding(controlBindings.right)} · Jump ${formatControlBinding(controlBindings.jump)} · Down ${formatControlBinding(controlBindings.down)} · Shoot ${formatControlBinding(controlBindings.shoot)} · Restart ${formatControlBinding(controlBindings.restart)} · Back ${formatControlBinding(controlBindings.back)} · Shield ${getPowerupControlKey("shield")} · Boost ${getPowerupControlKey("boost")} · Rapid Fire ${getPowerupControlKey("rapid")} · Cannon ${getPowerupControlKey("cannon")}`;
@@ -7300,6 +7304,19 @@ function createDirectionalHoldButton(direction: "left" | "right", text: string) 
     button.addEventListener("click", (event) => {
         if (event.detail === 0) (direction === "left" ? moveLeft : moveRight)();
     });
+    return button;
+}
+// Fires on press instead of on release: on touch screens "click" only arrives when the finger
+// lifts (and not at all if it slides off), which made jumping feel late on phones.
+function createPressButton(className: string, text: string, action: () => void) {
+    const button = createButton(className, text, () => undefined);
+    button.addEventListener("pointerdown", (event) => {
+        if (event.button > 0) return;
+        event.preventDefault();
+        action();
+    });
+    // Keyboard activation (Enter/Space on a focused button) still produces a click with detail 0.
+    button.addEventListener("click", (event) => { if (event.detail === 0) action(); });
     return button;
 }
 function createHoldButton(className: string, text: string, action: () => void) { const button = createButton(className, text, action); button.addEventListener("pointerdown", () => { shootingHeld = true; }); ["pointerup", "pointercancel", "pointerleave"].forEach((eventName) => button.addEventListener(eventName, () => { shootingHeld = false; })); return button; }
@@ -7471,7 +7488,8 @@ function jump() {
         if (secretBossRoomActive && jumpCount < 2) { jumpCount++; verticalSpeed = jumpPower; trailActive = true; trailPositions = []; }
         return;
     }
-    if (jumpCount >= 2) return;
+    if (jumpCount >= 2) { bufferedJumpUntil = now + JUMP_BUFFER_MS; return; }
+    bufferedJumpUntil = 0;
     const wasInFlipZone = isInGravityZone();
     if (jumpCount === 1) usedAbilities.add("double-jump");
     jumpCount++;
@@ -7615,6 +7633,17 @@ function startGameLoop(timestamp = performance.now()) {
     hudUpdateFrames += currentFrameScale;
     if (hudUpdateFrames >= 6) { hudUpdateFrames = 0; updatePowerupHud(); }
     checkCollisions();
+    consumeBufferedJump();
+}
+
+function consumeBufferedJump() {
+    // jumpCount drops back to 0 when the ship lands on the floor, the ceiling or an obstacle top.
+    if (!bufferedJumpUntil || jumpCount !== 0 || !gameActive) return;
+    const stillWanted = bufferedJumpUntil >= performance.now();
+    bufferedJumpUntil = 0;
+    if (!stillWanted) return;
+    lastJumpInputAt = Number.NEGATIVE_INFINITY;
+    jump();
 }
 
 function updateMouseAim(event: PointerEvent) {
