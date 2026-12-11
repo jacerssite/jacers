@@ -1893,3 +1893,26 @@ test("quick tools show live level stats and can reload their values", async () =
     dom.window.close();
   }
 });
+
+test("player accounts rely on the Control Center Refresh button instead of their own link", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  let userLoads = 0;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/admin/users": () => { userLoads++; return { users: [] }; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('.tester-sidebar [data-section="players"]'), "Control center did not load");
+    clickButton(document, "Player accounts");
+    await waitFor(() => userLoads === 1, "Player accounts did not load");
+    assert.equal([...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Refresh accounts"), false);
+    clickButton(document, "Refresh");
+    await waitFor(() => userLoads === 2, "Header Refresh did not reload player accounts");
+  } finally {
+    dom.window.close();
+  }
+});
