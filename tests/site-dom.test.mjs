@@ -223,6 +223,69 @@ test("phone viewport and held touch controls support mission movement", async ()
   }
 });
 
+function pointerEvent(window, type, pointerId = 1) {
+  const event = new window.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "pointerId", { value: pointerId });
+  return event;
+}
+
+async function startFirstMission(document) {
+  await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+  clickButton(document, "Launch mission");
+  document.querySelector(".level-button:not([disabled])").click();
+  await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
+}
+
+test("the touch jump button lifts the ship as soon as it is pressed", async () => {
+  const { dom, document, window, errors } = await createPage();
+  try {
+    await startFirstMission(document);
+    const player = document.querySelector(".player");
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const floorY = readY();
+    const jumpButton = document.querySelector('.control-button[aria-label="Jump"]');
+    assert.ok(jumpButton, "A touch jump control should be available");
+    jumpButton.dispatchEvent(pointerEvent(window, "pointerdown"));
+    await waitFor(() => readY() < floorY - 10, "Pressing the touch jump button (without releasing) did not lift the ship");
+    jumpButton.dispatchEvent(pointerEvent(window, "pointerup"));
+    jumpButton.dispatchEvent(new window.MouseEvent("click", { bubbles: true, detail: 1 }));
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("a jump pressed just before landing is remembered and fires on touchdown", async () => {
+  const { dom, document, window, errors } = await createPage();
+  try {
+    await startFirstMission(document);
+    const player = document.querySelector(".player");
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const floorY = readY();
+    const pressJump = () => {
+      window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "Space", key: " " }));
+      window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "Space", key: " " }));
+    };
+    pressJump();
+    await delay(150);
+    pressJump();
+    let lastY = readY();
+    await waitFor(() => {
+      const y = readY();
+      const falling = y > lastY;
+      lastY = y;
+      return falling && y > floorY - 60 && y < floorY;
+    }, "The ship never fell back toward the floor", 3000);
+    pressJump();
+    // Out of jumps, the ship can only climb this high again if the early press was kept for touchdown;
+    // otherwise it lands and stays on the floor.
+    await waitFor(() => readY() < floorY - 100, "The jump pressed just before landing was dropped", 900);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("power-ups have configurable keyboard shortcuts that activate inventory and stay visible in game", async () => {
   const config = structuredClone(DEFAULT_GAME_CONFIG);
   config.powerupRules.oneActiveAtATime = false;

@@ -409,6 +409,13 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .control-button:hover, .control-button:focus-visible { border-color: #f6c46e; color: #f6c46e; outline: none; transform: translateY(-2px); }
 .settings-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 18px 0 8px; }
 
+/* Touch screens of every size (tablets are wider than the phone breakpoint): no double-tap
+   zoom, text selection or tap flash on the game controls. */
+@media (pointer: coarse) {
+	.game-frame { touch-action: manipulation; }
+	.control-button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+}
+
 @keyframes float { 50% { margin-top: -12px; } }
 @keyframes splash { to { width: 58px; height: 58px; margin: -23px; opacity: 0; } }
 @keyframes explosion-core { to { transform: scale(3.8); opacity: 0; } }
