@@ -1916,3 +1916,64 @@ test("player accounts rely on the Control Center Refresh button instead of their
     dom.window.close();
   }
 });
+
+test("players can delete their own account from Security after confirming", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  const deleteRequests = [];
+  const { dom, document, window } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "POST /api/account/delete": ({ init }) => { deleteRequests.push(JSON.parse(init.body)); return {}; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    clickButton(document, "Pilot_7");
+    clickButton(document, "Security");
+    const section = document.querySelector(".account-delete-section");
+    assert.ok(section, "Security should offer a delete-account option to players");
+    const [password, confirmName] = section.querySelectorAll("input");
+    const submit = [...section.querySelectorAll("button")].find((button) => button.textContent === "Delete my account");
+    assert.ok(submit);
+
+    password.value = "test-password-123";
+    confirmName.value = "pilot_7";
+    submit.click();
+    await delay(30);
+    assert.match(section.querySelector("[role=status]").textContent, /doesn't match/i);
+    assert.equal(document.querySelector(".action-dialog"), null);
+    assert.equal(deleteRequests.length, 0);
+
+    confirmName.value = "Pilot_7";
+    submit.click();
+    await waitFor(() => document.querySelector(".action-dialog"), "Final confirmation was not shown");
+    document.querySelector(".action-dialog-cancel").click();
+    await delay(30);
+    assert.equal(deleteRequests.length, 0, "Cancel must not delete");
+
+    submit.click();
+    await waitFor(() => document.querySelector(".action-dialog-confirm"), "Final confirmation did not reopen");
+    document.querySelector(".action-dialog-confirm").click();
+    await waitFor(() => deleteRequests.length === 1, "Delete request was not sent");
+    assert.deepEqual(deleteRequests[0], { currentPassword: "test-password-123", confirmUsername: "Pilot_7" });
+    await waitFor(() => !document.querySelector('[aria-label="Account: Pilot_7"]'), "Player was not signed out after deleting");
+    assert.match(document.body.textContent, /account was deleted/i);
+    assert.equal(window.localStorage.getItem("orbit-account-tab"), "security");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("staff accounts do not get the self-delete option", async () => {
+  for (const role of ["owner", "tester"]) {
+    const user = { username: "Staff_1", role, appearOffline: false };
+    const { dom, document } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} } });
+    try {
+      await waitFor(() => document.querySelector('[aria-label="Account: Staff_1"]'), "Account did not load");
+      clickButton(document, "Staff_1");
+      clickButton(document, "Security");
+      assert.equal(document.querySelector(".account-delete-section"), null, `${role} should not see self-delete`);
+    } finally {
+      dom.window.close();
+    }
+  }
+});

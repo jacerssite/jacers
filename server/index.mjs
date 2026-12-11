@@ -3231,6 +3231,41 @@ app.post("/api/account/recovery-code", requireSameOrigin, requireUser, async (re
   }
 });
 
+// A player deleting their own account. Requires the current password and the
+// username typed out, and is refused for staff accounts so a role holder can't
+// remove themselves (or be removed through a stolen session) by accident.
+app.post("/api/account/delete", requireSameOrigin, authLimiter, requireUser, async (req, res, next) => {
+  noStore(res);
+  try {
+    const currentPassword = req.body?.currentPassword;
+    const confirmUsername = typeof req.body?.confirmUsername === "string" ? req.body.confirmUsername.trim() : "";
+    if (typeof currentPassword !== "string" || !currentPassword || !confirmUsername) {
+      return res.status(400).json({ error: "Enter your password and type your username to delete your account." });
+    }
+    const db = await getDatabase();
+    const user = await db.collection("users").findOne(
+      { _id: req.user.id },
+      { projection: { passwordHash: 1, role: 1, username: 1, usernameNormalized: 1 } },
+    );
+    if (!user) return res.status(404).json({ error: "Account not found." });
+    if (user.role && user.role !== "player") {
+      return res.status(403).json({ error: "Staff accounts can't be deleted here. Ask the owner to remove your role first." });
+    }
+    if (confirmUsername !== user.username) {
+      return res.status(400).json({ error: "The username you typed doesn't match this account." });
+    }
+    if (!await argon2.verify(user.passwordHash ?? dummyPasswordHash, currentPassword)) {
+      return res.status(401).json({ error: "The current password is incorrect." });
+    }
+    await deleteAccountData(db, user._id, user);
+    await recordSecurityEvent(db, { type: "account_self_deleted", actorId: user._id, targetUserId: user._id, targetUsername: user.username });
+    clearSessionCookie(res);
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/admin/presence", requirePermission("moderation"), async (_req, res, next) => {
   try {
     noStore(res);
@@ -3574,41 +3609,47 @@ app.delete("/api/admin/users/:id/email-ban", requireSameOrigin, requirePermissio
   }
 });
 
+// Removes an account and everything tied to it. Shared by the owner's
+// "Delete account permanently" tool and a player deleting their own account.
+async function deleteAccountData(db, userId, user) {
+  const conversations = typeof db.collection("conversations").find === "function"
+    ? await db.collection("conversations").find({ userIds: userId }, { projection: { pairKey: 1 } }).toArray()
+    : [];
+  const conversationKeys = conversations.map((conversation) => conversation.pairKey).filter((key) => typeof key === "string");
+  const messages = typeof db.collection("chat_messages").find === "function"
+    ? await db.collection("chat_messages").find({ $or: [{ senderId: userId }, { conversationId: { $in: conversationKeys } }] }, { projection: { _id: 1 } }).toArray()
+    : [];
+  const messageIds = messages.map((message) => message._id);
+
+  await Promise.all([
+    db.collection("user_sessions").deleteMany({ userId }),
+    db.collection("player_progress").deleteOne({ _id: userId }),
+    db.collection("leaderboard_entries").deleteMany({ userId }),
+    db.collection("profile_backups").deleteMany({ userId }),
+    db.collection("code_redemptions").deleteMany({ userId }),
+    db.collection("code_redemption_logs").deleteMany({ userId }),
+    db.collection("owner_messages").deleteMany({ userId }),
+    db.collection("message_deliveries").deleteMany({ userId }),
+    db.collection("friendships").deleteMany({ userIds: userId }),
+    db.collection("user_blocks").deleteMany({ $or: [{ blockerId: userId }, { blockedId: userId }] }),
+    db.collection("conversations").deleteMany({ userIds: userId }),
+    db.collection("global_chat_messages").deleteMany({ senderId: userId }),
+    db.collection("chat_reports").deleteMany({ $or: [{ reporterId: userId }, ...(messageIds.length ? [{ messageId: { $in: messageIds } }] : [])] }),
+    db.collection("chat_audit").deleteMany({ $or: [{ actorId: userId }, { targetUserId: userId }] }),
+    db.collection("account_recovery_attempts").deleteOne({ _id: user.usernameNormalized }),
+    db.collection("security_events").deleteMany({ $or: [{ userId }, { targetUserId: userId }] }),
+    ...(messageIds.length ? [db.collection("chat_messages").deleteMany({ _id: { $in: messageIds } })] : []),
+    db.collection("users").deleteOne({ _id: userId, role: { $ne: "owner" } }),
+  ]);
+}
+
 app.delete("/api/admin/users/:id", requireSameOrigin, requireOwner, async (req, res, next) => {
   try {
     const db = await getDatabase();
     const target = await getTargetManagedUser(db, req.params.id, req.user.role);
     if (target.error) return res.status(target.error.status).json({ error: target.error.message });
     const { user, userId } = target;
-    const conversations = typeof db.collection("conversations").find === "function"
-      ? await db.collection("conversations").find({ userIds: userId }, { projection: { pairKey: 1 } }).toArray()
-      : [];
-    const conversationKeys = conversations.map((conversation) => conversation.pairKey).filter((key) => typeof key === "string");
-    const messages = typeof db.collection("chat_messages").find === "function"
-      ? await db.collection("chat_messages").find({ $or: [{ senderId: userId }, { conversationId: { $in: conversationKeys } }] }, { projection: { _id: 1 } }).toArray()
-      : [];
-    const messageIds = messages.map((message) => message._id);
-
-    await Promise.all([
-      db.collection("user_sessions").deleteMany({ userId }),
-      db.collection("player_progress").deleteOne({ _id: userId }),
-      db.collection("leaderboard_entries").deleteMany({ userId }),
-      db.collection("profile_backups").deleteMany({ userId }),
-      db.collection("code_redemptions").deleteMany({ userId }),
-      db.collection("code_redemption_logs").deleteMany({ userId }),
-      db.collection("owner_messages").deleteMany({ userId }),
-      db.collection("message_deliveries").deleteMany({ userId }),
-      db.collection("friendships").deleteMany({ userIds: userId }),
-      db.collection("user_blocks").deleteMany({ $or: [{ blockerId: userId }, { blockedId: userId }] }),
-      db.collection("conversations").deleteMany({ userIds: userId }),
-      db.collection("global_chat_messages").deleteMany({ senderId: userId }),
-      db.collection("chat_reports").deleteMany({ $or: [{ reporterId: userId }, ...(messageIds.length ? [{ messageId: { $in: messageIds } }] : [])] }),
-      db.collection("chat_audit").deleteMany({ $or: [{ actorId: userId }, { targetUserId: userId }] }),
-      db.collection("account_recovery_attempts").deleteOne({ _id: user.usernameNormalized }),
-      db.collection("security_events").deleteMany({ $or: [{ userId }, { targetUserId: userId }] }),
-      ...(messageIds.length ? [db.collection("chat_messages").deleteMany({ _id: { $in: messageIds } })] : []),
-      db.collection("users").deleteOne({ _id: userId, role: { $ne: "owner" } }),
-    ]);
+    await deleteAccountData(db, userId, user);
     await recordSecurityEvent(db, { type: "account_deleted", actorId: req.user.id, targetUserId: userId, targetUsername: user.username });
     res.status(204).end();
   } catch (error) {
