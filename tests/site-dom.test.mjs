@@ -300,24 +300,26 @@ test("power-ups have configurable keyboard shortcuts that activate inventory and
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
     clickButton(document, "Flight settings");
-    const shieldBinding = [...document.querySelectorAll(".custom-controls-settings button")]
-      .find((button) => button.textContent.startsWith("Use Shield power-up:"));
+    const bindingFor = (label) => [...document.querySelectorAll(".custom-controls-settings .control-binding")]
+      .find((button) => button.querySelector(".control-binding-label")?.textContent === label);
+    const keyFor = (label) => bindingFor(label)?.querySelector(".control-binding-key")?.textContent;
+    const shieldBinding = bindingFor("Use Shield power-up");
     assert.ok(shieldBinding, "Shield shortcut should be listed in keyboard controls");
-    assert.match(shieldBinding.textContent, /: 1$/);
+    assert.equal(keyFor("Use Shield power-up"), "1");
+    assert.equal(keyFor("Move left"), "← Left", "Arrow keys read as arrows, not 'Arrowleft'");
     for (const [label, key] of [
       ["Use Boost power-up", "2"],
       ["Use Rapid Fire power-up", "3"],
       ["Use Cannon power-up", "4"],
     ]) {
-      assert.match([...document.querySelectorAll(".custom-controls-settings button")]
-        .find((button) => button.textContent.startsWith(`${label}:`)).textContent, new RegExp(`: ${key}$`));
+      assert.equal(keyFor(label), key);
     }
 
     shieldBinding.click();
+    assert.equal(keyFor("Use Shield power-up"), "Press a key…");
     window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "Digit5", key: "5" }));
     assert.equal(JSON.parse(window.localStorage.getItem("orbit-controls")).useShield, "digit5");
-    assert.ok([...document.querySelectorAll(".custom-controls-settings button")]
-      .some((button) => button.textContent === "Use Shield power-up: 5"));
+    assert.equal(keyFor("Use Shield power-up"), "5");
 
     clickButton(document, "Back");
     clickButton(document, "Launch mission");
