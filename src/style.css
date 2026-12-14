@@ -1981,3 +1981,4 @@ body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radi
 .store-price { color: #f6c46e; font: 700 1.2rem 'DM Mono', monospace; }
 .store-note { color: #99b3a6; font-size: .7rem; }
 .supporter-badge strong { color: #f58bff; }
+.store-note a { color: #6ecbff; }
