@@ -39,16 +39,25 @@ export function createCustomization(context: CustomizationContext) {
                 button.setAttribute("aria-pressed", String(selected));
             });
             panel.querySelectorAll<HTMLButtonElement>(".cosmetic-card-choice[data-trail-index]").forEach((button) => {
-                button.classList.toggle("selected", Number(button.dataset.trailIndex) === loadout.trail);
+                markEquipped(button, Number(button.dataset.trailIndex) === loadout.trail);
             });
             panel.querySelectorAll<HTMLButtonElement>(".cosmetic-card-choice[data-avatar-index]").forEach((button) => {
-                button.classList.toggle("selected", Number(button.dataset.avatarIndex) === loadout.avatar);
+                markEquipped(button, Number(button.dataset.avatarIndex) === loadout.avatar);
             });
             const nextPreview = createShipPreview(loadout);
             layout.replaceChild(nextPreview, preview);
             preview = nextPreview;
         };
         
+        // The equipped trail and avatar say so in words, not only with a
+        // border, so themed event cards still show which one is in use.
+        const markEquipped = (button: HTMLButtonElement, equipped: boolean) => {
+            button.classList.toggle("selected", equipped);
+            button.setAttribute("aria-pressed", String(equipped));
+            const status = button.querySelector<HTMLElement>("small[data-ready-text]");
+            // A locked item keeps showing how to unlock it.
+            if (status) status.textContent = equipped && !button.disabled ? "EQUIPPED" : status.dataset.readyText ?? "";
+        };
         const rarityOrder: (Rarity | "Limited")[] = ["Common", "Uncommon", "Rare", "Epic", "Legendary", "Limited"];
         
         // Create arrays with original indices. Skins are represented by the
@@ -133,13 +142,14 @@ export function createCustomization(context: CustomizationContext) {
             button.append(icon, label);
             button.insertAdjacentHTML("beforeend", createRarityBadge(rarity));
             const status = document.createElement("small");
-            status.textContent = unlocked ? "READY" : trail.prestige ? `PRESTIGE ${trail.prestige}` : trail.golden ? "ALL NORMAL ROUTES" : trail.jackpot ? "JACKPOT WIN" : trail.secret ? "SECRET ROUTE" : trail.boss ? "BOSS DEFEATED" : `${trail.required} ENEMIES DEFEATED`;
+            status.dataset.readyText = unlocked ? "READY" : trail.prestige ? `PRESTIGE ${trail.prestige}` : trail.golden ? "ALL NORMAL ROUTES" : trail.jackpot ? "JACKPOT WIN" : trail.secret ? "SECRET ROUTE" : trail.boss ? "BOSS DEFEATED" : `${trail.required} ENEMIES DEFEATED`;
             button.append(status);
+            markEquipped(button, selectedTrail === trail.originalIndex);
             button.addEventListener("click", () => { setLoadout({ trail: trail.originalIndex }); refreshCustomization(); }); return button;
         });
         appendRarityGroups(panel, "Avatars", avatarsWithIndex, "cosmetic-card-grid", (avatar, _index, rarity) => {
             const unlocked = isAvatarUnlocked(avatars[avatar.originalIndex]);
-            const button = document.createElement("button"); button.className = `cosmetic-card-choice ${selectedAvatar === avatar.originalIndex ? "selected" : ""}${avatar.limited ? " limited-cosmetic-card" : ""}`; button.disabled = !unlocked; button.dataset.avatarIndex = String(avatar.originalIndex);
+            const button = document.createElement("button"); button.className = `cosmetic-card-choice ${selectedAvatar === avatar.originalIndex ? "selected" : ""}${unlocked ? "" : " is-locked"}${avatar.limited ? " limited-cosmetic-card" : ""}`; button.disabled = !unlocked; button.dataset.avatarIndex = String(avatar.originalIndex);
             if (avatar.limited) button.dataset.limitedCosmetic = `avatar-${avatar.cssArt ?? avatar.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
             const icon = document.createElement("span");
             icon.className = "cosmetic-icon avatar-choice-icon";
@@ -154,8 +164,9 @@ export function createCustomization(context: CustomizationContext) {
             button.insertAdjacentHTML("beforeend", createRarityBadge(rarity));
             const status = document.createElement("small");
             const requirement = avatar.prestige ? `PRESTIGE ${avatar.prestige}` : avatar.golden ? "20 ROUTES" : avatar.jackpot ? "JACKPOT" : "LOCKED";
-            status.textContent = unlocked ? "READY" : avatar.limited ? "CHRISTMAS EVENT" : `${requirement} OR ROULETTE`;
+            status.dataset.readyText = unlocked ? "READY" : avatar.christmasDay ? "DEC 25 ONLY" : avatar.limited ? "CHRISTMAS EVENT" : `${requirement} OR ROULETTE`;
             button.append(status);
+            markEquipped(button, selectedAvatar === avatar.originalIndex);
             button.addEventListener("click", () => {
                 const skin = skins[avatar.defaultSkin];
                 setLoadout(isSkinUnlocked(skin, avatar.defaultSkin)
@@ -206,7 +217,14 @@ export function createCustomization(context: CustomizationContext) {
         const name = document.createElement("b");
         name.textContent = avatar.name;
         const details = document.createElement("small");
-        details.textContent = `Color ${shipColor} / ${trail.name} trail`;
+        details.className = "ship-preview-details";
+        const colorChip = document.createElement("i");
+        colorChip.className = "ship-preview-color";
+        colorChip.style.setProperty("--ship-color-choice", shipColor);
+        colorChip.setAttribute("aria-hidden", "true");
+        const colorName = getShipColorOptions(STARTER_SHIP_COLORS, ROULETTE_SHIP_COLORS, skins)
+            .find((option) => option.color.toLowerCase() === shipColor.toLowerCase())?.name ?? `Custom color ${shipColor}`;
+        details.append(colorChip, document.createTextNode(`${colorName} · ${trail.name} trail`));
         preview.append(heading, stage, name, details);
         let animationStart = 0;
         let lastSampleAt = 0;

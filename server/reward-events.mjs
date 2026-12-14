@@ -145,4 +145,4 @@ export function applyTrustedAsteroidReward(progress, reward) {
   };
 }
 
-export const SERVER_OWNED_PROGRESS_KEY = /^(orbit-(claims|special-claims|christmas-presents|supporter$|asteroids-\d+|level-claims-\d+|reward-|secret-cooldown-|christmas-cooldown-))/;
+export const SERVER_OWNED_PROGRESS_KEY = /^(orbit-(claims|special-claims|christmas-presents|christmas-day-gift$|supporter$|asteroids-\d+|level-claims-\d+|reward-|secret-cooldown-|christmas-cooldown-))/;

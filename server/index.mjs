@@ -2230,6 +2230,54 @@ app.post("/api/holiday/christmas-advent/:day", requireSameOrigin, requireUser, a
   } catch (error) { next(error); }
 });
 
+// ---- Christmas Day gift ----
+// The Christmas Morning avatar can only be claimed on December 25. Players
+// are in every time zone, so "today is the 25th" counts from the moment it is
+// the 25th anywhere on Earth (UTC+14) until it stops being the 25th anywhere
+// (UTC-12). There is no catch-up and it is never on a wheel.
+export function isChristmasDaySomewhere(now = new Date()) {
+  const year = now.getUTCFullYear();
+  const opens = Date.UTC(year, 11, 24, 10);
+  const closes = Date.UTC(year, 11, 26, 12);
+  return now.getTime() >= opens && now.getTime() < closes;
+}
+let christmasDayClockForTests = null;
+/** Lets tests pretend it is (or is not) Christmas Day. */
+export function setChristmasDayClockForTests(date) { christmasDayClockForTests = date; }
+
+app.post("/api/holiday/christmas-day-gift", requireSameOrigin, requireUser, async (req, res, next) => {
+  try {
+    const now = christmasDayClockForTests ?? new Date();
+    if (!isChristmasDaySomewhere(now)) return res.status(403).json({ error: "The Christmas Morning avatar can only be claimed on December 25." });
+    const db = await getDatabase();
+    const session = mongoClient.startSession();
+    try {
+      const result = await session.withTransaction(async () => {
+        const collection = db.collection("player_progress");
+        const record = await collection.findOne({ _id: req.user.id }, { session });
+        const progress = validatePlayerProgress(record?.data ?? {});
+        if (!progress) throw Object.assign(new Error("Saved player progress is invalid. Contact the owner for help."), { statusCode: 409 });
+        if (progress["orbit-christmas-day-gift"] === "1") throw Object.assign(new Error("You already have the Christmas Morning avatar."), { statusCode: 409 });
+        const rewardEventId = `christmas-day-gift:${req.user.id.toString()}`;
+        try {
+          await db.collection("reward_events").insertOne({ _id: rewardEventId, userId: req.user.id, source: "christmas-day-gift", year: now.getUTCFullYear(), createdAt: new Date() }, { session });
+        } catch (error) {
+          if (error?.code === 11000) throw Object.assign(new Error("You already have the Christmas Morning avatar."), { statusCode: 409 });
+          throw error;
+        }
+        const saved = await writePlayerProgress(collection, req.user.id, { ...progress, "orbit-christmas-day-gift": "1" }, null, true, session);
+        if (!saved.progress) throw Object.assign(new Error("Could not save your Christmas gift. Try again."), { statusCode: 409 });
+        return { progress: saved.progress, reward: "Christmas Morning avatar", rewardEventId };
+      });
+      await recordSecurityEvent(db, { type: "reward-granted", userId: req.user.id, endpoint: "/api/holiday/christmas-day-gift", rewardEventId: result.rewardEventId, validationResult: "accepted" });
+      res.json(result);
+    } finally { await session.endSession(); }
+  } catch (error) {
+    if (error?.statusCode) return res.status(error.statusCode).json({ error: error.message });
+    next(error);
+  }
+});
+
 app.get("/api/account/profile", requireUser, async (req, res, next) => {
   try {
     noStore(res);
@@ -5266,6 +5314,19 @@ const storeCheckoutLimiter = rateLimit({
   message: { error: "Too many checkout attempts. Wait a few minutes." },
 });
 
+function stripeKeyIsTest(key) {
+  return key.startsWith("sk_test_") || key.startsWith("rk_test_");
+}
+// While Stripe is still in test mode the store stays hidden from players:
+// only owner accounts can see it and run test purchases. It opens for
+// everyone on its own as soon as a live key is set.
+function storeOpenFor(user) {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (!key) return false;
+  if (!stripeKeyIsTest(key)) return true;
+  return Boolean(user && isOwnerEquivalentRole(user.role));
+}
+
 async function readStoredProgress(db, userId) {
   const record = await db.collection("player_progress").findOne({ _id: userId });
   return validatePlayerProgress(record?.data ?? {}) ?? {};
@@ -5278,7 +5339,8 @@ app.get("/api/store/products", async (req, res, next) => {
     const user = await getAuthenticatedUser(req).catch(() => null);
     if (user) progress = await readStoredProgress(await getDatabase(), user.id);
     const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
-    res.json({ products: publicStoreProducts(progress), enabled: Boolean(key), testMode: key.startsWith("sk_test_") || key.startsWith("rk_test_") });
+    const enabled = storeOpenFor(user);
+    res.json({ products: enabled ? publicStoreProducts(progress) : [], enabled, testMode: Boolean(key) && stripeKeyIsTest(key) });
   } catch (error) {
     next(error);
   }
@@ -5289,7 +5351,7 @@ app.post("/api/store/checkout", requireSameOrigin, storeCheckoutLimiter, require
     const product = getStoreProduct(req.body?.productId);
     if (!product) return res.status(400).json({ error: "That item is not in the store." });
     const stripe = getStripe();
-    if (!stripe) return res.status(503).json({ error: "The store is not open yet." });
+    if (!stripe || !storeOpenFor(req.user)) return res.status(503).json({ error: "The store is not open yet." });
     const db = await getDatabase();
     if (product.oncePerAccount) {
       const progress = await readStoredProgress(db, req.user.id);

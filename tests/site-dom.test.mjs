@@ -170,7 +170,9 @@ test("main menus, customization, settings, and a mission respond to player actio
     const color = document.querySelectorAll(".ship-color-choice:not([disabled])")[1];
     assert.ok(color);
     color.click();
-    assert.match(document.querySelector(".ship-preview small").textContent, /Color #[0-9a-f]{6}/i);
+    // The preview names the chosen color instead of showing a raw code.
+    assert.match(document.querySelector(".ship-preview small").textContent, /Starter color \d+ · .+ trail/);
+    assert.equal(document.querySelector(".ship-color-choice.selected"), color);
     assert.ok(window.localStorage.getItem("orbit-ship-color"));
     clickButton(document, "Back");
     clickButton(document, "Flight settings");
@@ -380,8 +382,10 @@ test("holiday ships and named trails use distinct recognizable preview art", asy
     await waitFor(() => enemyUnlockPage.document.querySelector(".customization-screen"), "Customization did not open");
     assert.equal(enemyUnlockPage.document.querySelector('[data-trail-index="1"] small').textContent, "READY");
     assert.equal(enemyUnlockPage.document.querySelector('[data-trail-index="2"] small').textContent, "18 ENEMIES DEFEATED");
+    // The avatar in use says so in words, so themed event cards stay clear.
+    assert.equal(enemyUnlockPage.document.querySelector("[data-avatar-index].selected small").textContent, "EQUIPPED");
     enemyUnlockPage.document.querySelectorAll("[data-avatar-index]").forEach((card) => {
-      if (card.querySelector("small").textContent !== "READY") {
+      if (!["READY", "EQUIPPED"].includes(card.querySelector("small").textContent)) {
         assert.match(card.querySelector("small").textContent, /ROULETTE/, `${card.children[1].textContent} should show its roulette unlock path`);
       }
     });

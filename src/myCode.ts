@@ -262,7 +262,14 @@ type AppPage = () => void;
 const appPageHistory: AppPage[] = [];
 let currentAppPage: AppPage | null = null;
 let restoringAppPage = false;
+// A new screen always opens at the top instead of keeping the scroll
+// position of the screen the player just left.
+function scrollToPageTop() {
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+}
 function enterAppPage(page: AppPage) {
+    if (currentAppPage !== page) scrollToPageTop();
     if (restoringAppPage) {
         currentAppPage = page;
         return;
@@ -290,6 +297,10 @@ function goToPreviousAppPage() {
 const gameAppPage: AppPage = () => startGame(currentLevel);
 
 const OWNER_TEST_INVENTORY_AMOUNT = 100000;
+// Saved by the server only. The Christmas Morning avatar is claimable on
+// December 25 and nowhere else (no wheel, no Advent catch-up).
+const CHRISTMAS_DAY_GIFT_KEY = "orbit-christmas-day-gift";
+function isChristmasDayLocally(now = new Date()) { return now.getMonth() === 11 && now.getDate() === 25; }
 const OWNER_CHANGE_SCOPE_KEY = "orbit-owner-change-scope";
 // These helpers only decide which controls to show. The server repeats the
 // same checks, so editing the browser cannot grant a staff permission.
@@ -460,7 +471,9 @@ const customizationController = createCustomization({
     isTrailUnlocked,
     isAvatarUnlocked,
     isSpinCosmeticUnlocked,
-    isHolidayCosmeticOwned: (group, index) => localStorage.getItem(`orbit-christmas-unlock-${group}-${index}`) === "1",
+    isHolidayCosmeticOwned: (group, index) => group === "avatar" && avatars[index]?.christmasDay
+        ? hasOwnerAccess() || localStorage.getItem(CHRISTMAS_DAY_GIFT_KEY) === "1"
+        : localStorage.getItem(`orbit-christmas-unlock-${group}-${index}`) === "1",
     showMenu,
     createPageCounter,
 });
@@ -1341,11 +1354,15 @@ function createStoreSection() {
     };
     note.append(legalLink("/terms", "Terms of Service"), document.createTextNode(" · "), legalLink("/refunds", "Refund Policy"));
     section.append(status, grid, note);
+    // Stay hidden until the server says the store is open for this player.
+    section.hidden = true;
     void (async () => {
         try {
             const catalog = await apiRequest<{ products: StoreProduct[]; enabled: boolean; testMode: boolean }>("/store/products");
-            if (!catalog.enabled) { status.textContent = "The store is not open yet."; return; }
-            status.textContent = catalog.testMode ? "TEST MODE: no real money is charged. Use Stripe's test card 4242 4242 4242 4242." : "";
+            // Players don't see the store at all until it opens for real.
+            if (!catalog.enabled) { section.remove(); return; }
+            section.hidden = false;
+            status.textContent = catalog.testMode ? "OWNER PREVIEW: players can't see the store yet. TEST MODE: no real money is charged. Use Stripe's test card 4242 4242 4242 4242." : "";
             grid.replaceChildren(...catalog.products.map((product) => {
                 const card = document.createElement("article");
                 card.className = `store-card${product.id === "supporter-pack" ? " supporter" : ""}`;
@@ -2318,6 +2335,7 @@ function showMenu() {
     levelMakerPreviewCleanup?.();
     // The home screen is the root of the in-app navigation stack.
     appPageHistory.length = 0;
+    if (currentAppPage !== showMenu) scrollToPageTop();
     currentAppPage = showMenu;
     gameActive = false;
     // The launcher can be remounted after a full page redraw. Keep its own
@@ -2371,7 +2389,8 @@ function showMenu() {
     holidayButton.innerHTML = `<span aria-hidden="true">🎄</span><b>Winter Orbit</b><small>Limited winter routes</small>`;
     holidayButton.setAttribute("aria-label", "Open Winter Orbit");
     holidayButton.hidden = !canAccessChristmasEvent();
-    menu.append(homeTopBar, menuActions, secondaryActions, createHomeOnlineArea(), holidayButton);
+    const christmasGift = createChristmasDayGiftButton();
+    menu.append(homeTopBar, ...(christmasGift ? [christmasGift] : []), menuActions, secondaryActions, createHomeOnlineArea(), holidayButton);
     menu.append(createPageCounter()); document.body.replaceChildren(menu);
     if (sharedRoutesNeedRecoveryNotice) {
         showAccountSyncWarning("The server returned no shared routes, so this device's cached routes were kept. Check the server database before clearing this device's data.");
@@ -2391,6 +2410,30 @@ function showMenu() {
             void updateOfflineOwnerControl();
         }, 10_000);
     }
+}
+
+// On December 25 signed-in players see a one-day gift on the home screen.
+function createChristmasDayGiftButton() {
+    if (!currentOnlineUser || !isChristmasDayLocally() || localStorage.getItem(CHRISTMAS_DAY_GIFT_KEY) === "1") return null;
+    const gift = document.createElement("button");
+    gift.type = "button";
+    gift.className = "christmas-day-gift";
+    gift.innerHTML = `<span aria-hidden="true">🎁</span><b>Merry Christmas! Claim your gift</b><small>Christmas Morning avatar · today only</small>`;
+    gift.addEventListener("click", async () => {
+        gift.disabled = true;
+        try {
+            const result = await apiRequest<{ progress: Record<string, string>; reward: string }>("/holiday/christmas-day-gift", { method: "POST" });
+            applySyncedProgress(getLocalAccountProgress(), result.progress);
+            lastSyncedAccountProgress = serializeAccountProgress(result.progress);
+            rememberProgressSnapshot(accountIdentity(currentOnlineUser), result.progress);
+            gift.classList.add("claimed");
+            gift.innerHTML = `<span aria-hidden="true">🎄</span><b>Christmas Morning is yours!</b><small>Equip it in Customization → Avatars</small>`;
+        } catch (error) {
+            gift.disabled = false;
+            gift.querySelector("small")!.textContent = error instanceof Error ? error.message : "Could not claim the gift. Try again.";
+        }
+    });
+    return gift;
 }
 
 const HOME_ONLINE_ROLE_LABELS: Partial<Record<OnlineUser["role"], string>> = { owner: "Owner", developer: "Dev", admin: "Admin", moderator: "Mod", "level-maker": "Maker", tester: "Tester" };
@@ -2771,7 +2814,9 @@ function showLevelMenu() {
             planetButton.textContent = "Prestige planet locked / reach prestige 1";
             planetButton.classList.add("locked");
         }
-        menu.append(planetButton, createTextButton("Online leaderboard", showLeaderboard));
+        const leaderboardLink = createTextButton("Online leaderboard", showLeaderboard);
+        leaderboardLink.classList.add("level-menu-leaderboard");
+        menu.append(planetButton, leaderboardLink);
         if (activePlanet === "normal" && canClaimPrestige()) {
             menu.append(createMenuButton("Prestige now", showPrestigeConfirmation));
         }
@@ -2791,7 +2836,9 @@ function showLevelMenu() {
         button.disabled = !unlocked || prestigeLocked;
         const lockMessage = prestigeLocked ? `LOCKED / reach prestige ${requiredPrestige}` : "LOCKED / clear the previous sector";
         const requirementTag = requiredPrestige > 1 ? ` / PRESTIGE ${requiredPrestige}+` : "";
-        button.innerHTML = `<span><b>${String(routeIndex + 1).padStart(2, "0")}</b> ${level.name}</span><small>${button.disabled ? lockMessage : `${level.asteroids.length} asteroids${requirementTag} / ${level.briefing}`}</small>`;
+        const cleared = localStorage.getItem(`orbit-level-complete-${index}`) === "1";
+        if (cleared) button.classList.add("cleared");
+        button.innerHTML = `<span><b>${String(routeIndex + 1).padStart(2, "0")}</b> ${level.name}${cleared ? `<em class="level-cleared-tag">✓ CLEARED</em>` : ""}</span><small>${button.disabled ? lockMessage : `${level.asteroids.length} asteroids${requirementTag} / ${level.briefing}`}</small>`;
         if (!button.disabled) button.addEventListener("click", () => startGame(index));
         levelList.append(button);
     });
@@ -8814,6 +8861,8 @@ function isSkinUnlocked(skin: { required: number; boss?: boolean; secret?: boole
 function getUnlockedSkinCount() { return skins.filter(isSkinUnlocked).length; }
 function isAvatarUnlocked(avatar: AvatarStyle) {
     const index = avatars.indexOf(avatar);
+    // Owners can preview it; everyone else gets it only from the Dec 25 gift.
+    if (avatar.christmasDay) return hasOwnerAccess() || localStorage.getItem(CHRISTMAS_DAY_GIFT_KEY) === "1";
     if (avatar.limited) return index >= 0 && localStorage.getItem(`orbit-christmas-unlock-avatar-${index}`) === "1";
     return hasOwnerAccess() || localStorage.getItem("orbit-unlock-avatars") === "1" || (index >= 0 && isSpinCosmeticUnlocked("avatar", index)) || (avatar.holiday ? false : avatar.golden ? getNormalCompletedLevelCount() >= getNormalRouteCount() : avatar.prestige !== undefined ? prestigeLevel >= avatar.prestige : avatar.jackpot ? localStorage.getItem("orbit-jackpot-avatar") === "1" : true);
 }
