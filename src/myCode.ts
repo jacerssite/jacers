@@ -14,7 +14,7 @@ import { loadManagedUsers } from "./managed-users";
 import { createCustomization } from "./customization";
 import { createLeaderboard } from "./leaderboard";
 import { createAccountRecovery } from "./account-recovery";
-import { renderAdminChatFilterTools, renderAdminChatReports, renderAdminCodeTools, renderAdminMessageTools, renderAdminModerationLog, renderAdminModerationSettings, renderAdminUpdateLog } from "./admin-tools";
+import { renderAdminStore, renderAdminChatFilterTools, renderAdminChatReports, renderAdminCodeTools, renderAdminMessageTools, renderAdminModerationLog, renderAdminModerationSettings, renderAdminUpdateLog } from "./admin-tools";
 import { createControlNavigation, type ControlSection } from "./owner-panel";
 import { createRouletteFields } from "./roulette-editor";
 import { createChat } from "./chat";
@@ -5272,6 +5272,9 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
     const messageManagement = document.createElement("section");
     messageManagement.className = "tester-player-management";
     messageManagement.hidden = true;
+    const storeManagement = document.createElement("section");
+    storeManagement.className = "tester-player-management store-admin-panel";
+    storeManagement.hidden = true;
     const levelReviewManagement = document.createElement("section");
     levelReviewManagement.className = "tester-player-management community-review-panel";
     levelReviewManagement.hidden = true;
@@ -6453,6 +6456,7 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
         { id: "updates", title: "Update log", group: "Content management", description: "Publish the changes shown to players in Credits.", panel: updateLogManagement, onOpen: () => loadOnce("updates", updateLogManagement, () => renderAdminUpdateLog(updateLogManagement, updateLogEntries, (entries) => { updateLogEntries = entries; })) },
     );
     if (isOwner) sections.push(
+        ...(isOfflineOwner ? [] : [{ id: "store", title: "Asteroid store", group: "Owner management", description: "Check the Stripe store and set up the webhook backup.", panel: storeManagement, onOpen: () => loadOnce("store", storeManagement, () => renderAdminStore(storeManagement)) }]),
         { id: "chat-filter", title: "Chat word filter", group: "Owner management", description: "Mask hateful and abusive words in global and direct messages.", panel: chatFilterManagement, onOpen: () => loadOnce("chat-filter", chatFilterManagement, () => renderAdminChatFilterTools(chatFilterManagement)) },
         { id: "titles", title: "Profile titles", group: "Owner management", description: "Create shared titles with route, Golden Body, prestige, or roulette requirements.", panel: titleManagement },
     );
@@ -6548,7 +6552,7 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
         }).catch((error: unknown) => console.error("Control center auto-refresh failed:", error));
     }, 30000);
     form.replaceChildren(...sections.filter((section) => settingsIds.has(section.id)).map((section) => section.panel), saveFooter);
-    content.append(sectionHeader, worldTabs, form, accountManagement, reportManagement, moderationLogManagement, moderationSettingsManagement, codeManagement, messageManagement, chatFilterManagement, updateLogManagement, levelReviewManagement, titleManagement, holidayManagement);
+    content.append(sectionHeader, worldTabs, form, accountManagement, reportManagement, moderationLogManagement, moderationSettingsManagement, codeManagement, messageManagement, chatFilterManagement, updateLogManagement, levelReviewManagement, storeManagement, titleManagement, holidayManagement);
     const navigation = createControlNavigation(sections, (section) => selectSection(section.id));
     function selectSection(id: string) {
         const selected = sections.find((section) => section.id === id);
