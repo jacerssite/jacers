@@ -1968,3 +1968,16 @@ body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radi
 .human-check-image { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid var(--rv-border); border-radius: 8px; image-rendering: auto; }
 .human-check-image[hidden] { display: none; }
 .human-check-refresh { padding: 6px 0; }
+
+/* Asteroid store (Stripe Checkout) */
+.store-section { display: grid; gap: 10px; width: min(1000px, 94vw); margin: 22px auto 10px; padding: 16px; border: 1px solid #f6c46e66; border-radius: 8px; background: linear-gradient(160deg, #1b2f3fcc, #101b2bee); }
+.store-status { margin: 0; color: #f6c46e; font: .65rem 'DM Mono', monospace; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.store-card { display: grid; gap: 6px; align-content: start; padding: 12px; border: 1px solid #385267; border-radius: 6px; background: #101b2bcc; text-align: left; }
+.store-card b { color: #f3f5e9; }
+.store-card small { color: #99b3a6; font-size: .75rem; }
+.store-card .menu-button { min-width: 0; padding: 8px 12px; font-size: .75rem; }
+.store-card.supporter { border-color: #f58bff; box-shadow: 0 0 0 1px #f58bff44, 0 6px 18px #f58bff22; }
+.store-price { color: #f6c46e; font: 700 1.2rem 'DM Mono', monospace; }
+.store-note { color: #99b3a6; font-size: .7rem; }
+.supporter-badge strong { color: #f58bff; }

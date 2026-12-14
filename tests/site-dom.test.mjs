@@ -18,12 +18,12 @@ before(async () => {
   siteStyles = await readFile(new URL("../src/style.css", import.meta.url), "utf8");
 });
 
-async function createPage(overrides = {}, initialStorage = {}) {
+async function createPage(overrides = {}, initialStorage = {}, pageUrl = "https://test.example/") {
   const errors = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", (error) => errors.push(error.message));
   const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-    url: "https://test.example/", runScripts: "outside-only", pretendToBeVisual: true, virtualConsole,
+    url: pageUrl, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole,
   });
   const { window } = dom;
   window.Headers = Headers;
@@ -2126,6 +2126,55 @@ test("sign-up shows the human check as a picture with a New picture button and r
     await waitFor(() => registerAttempts === 1, "Sign-up was not attempted");
     await waitFor(() => challengeLoads === 3, "A fresh picture was not loaded after the failed sign-up");
     assert.equal(document.querySelector('input[name="human-answer"]').value, "", "Old answer should be cleared for the new picture");
+  } finally {
+    dom.window.close();
+  }
+});
+
+const storeCatalog = { enabled: true, testMode: true, products: [
+  { id: "asteroid-crate", name: "Asteroid Crate", description: "350 asteroids", priceCents: 299, currency: "usd" },
+  { id: "supporter-pack", name: "Supporter Pack", description: "Once per account.", priceCents: 499, currency: "usd", oncePerAccount: true, owned: true },
+] };
+
+test("the shop lists store packs and opens Stripe Checkout for the chosen pack", async () => {
+  const user = { username: "Buyer_Pilot", role: "player", appearOffline: false };
+  let checkoutBody;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "PUT /api/account/progress": ({ init }) => ({ progress: JSON.parse(init.body).progress ?? {} }),
+    "/api/store/products": storeCatalog,
+    "POST /api/store/checkout": ({ init }) => { checkoutBody = JSON.parse(init.body); return { url: "https://checkout.stripe.com/c/pay/cs_test_123" }; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Buyer_Pilot"]'), "Session was not restored");
+    clickButton(document, "Power-up shop");
+    await waitFor(() => document.querySelector('[aria-label="Buy Asteroid Crate for $2.99"]'), "Store packs did not load");
+    assert.match(document.querySelector(".store-status").textContent, /TEST MODE/);
+    const supporter = document.querySelector('[aria-label="Buy Supporter Pack for $4.99"]');
+    assert.equal(supporter.disabled, true, "An owned Supporter Pack cannot be bought again");
+    document.querySelector('[aria-label="Buy Asteroid Crate for $2.99"]').click();
+    await waitFor(() => checkoutBody, "Checkout was not requested");
+    assert.deepEqual(checkoutBody, { productId: "asteroid-crate" }, "Only the product id is sent, never a price");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("returning from Stripe confirms the purchase and adds the items to the account", async () => {
+  const user = { username: "Buyer_Pilot", role: "player", appearOffline: false };
+  let confirmBody;
+  const { dom, document, window } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: { "orbit-claims": "5" } },
+    "POST /api/store/confirm": ({ init }) => { confirmBody = JSON.parse(init.body); return { json: { status: "paid", productId: "asteroid-crate", progress: { "orbit-claims": "355", "orbit-supporter": "1" } } }; },
+  }, {}, "https://test.example/?store=success&session_id=cs_test_abcdefghij123");
+  try {
+    await waitFor(() => confirmBody, "Purchase was not confirmed");
+    assert.equal(confirmBody.sessionId, "cs_test_abcdefghij123");
+    await waitFor(() => document.querySelector(".action-dialog")?.textContent.includes("Thank you!"), `Thank-you message was not shown: ${document.body.innerHTML.slice(0, 600)}`);
+    assert.equal(window.location.search, "", "Checkout details are removed from the address bar");
+    assert.equal(window.localStorage.getItem("orbit-claims"), "355");
   } finally {
     dom.window.close();
   }
