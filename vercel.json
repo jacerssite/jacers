@@ -12,6 +12,14 @@
       "destination": "/api/router?_route=:path*"
     },
     {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/refunds",
+      "destination": "/refunds.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

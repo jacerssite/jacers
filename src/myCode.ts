@@ -1330,7 +1330,16 @@ function createStoreSection() {
     grid.className = "store-grid";
     const note = document.createElement("small");
     note.className = "store-note";
-    note.textContent = "Payments are handled by Stripe on its own secure page. Jacer never sees your card details. Ask a parent or guardian before buying.";
+    note.textContent = "Payments are handled by Stripe on its own secure page. Jacer never sees your card details. Ask a parent or guardian before buying. ";
+    const legalLink = (href: string, text: string) => {
+        const link = document.createElement("a");
+        link.href = href;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = text;
+        return link;
+    };
+    note.append(legalLink("/terms", "Terms of Service"), document.createTextNode(" · "), legalLink("/refunds", "Refund Policy"));
     section.append(status, grid, note);
     void (async () => {
         try {
@@ -3253,7 +3262,9 @@ function showCredits() {
     // Keep the original crew visible on a dedicated Credits page.
     menu.innerHTML = `<p class="eyebrow">ORBIT RUN / CREDITS</p><h1>Made by <em>Vslxped Studios</em></h1><p class="menu-copy">A small flight team built every route, ship, and secret.</p><section class="credits-list"><b>vslxped</b><b>Mr. Cline</b><b>riverwth (#1 sql hater)</b></section><p class="credits-signature"><b>VSLXPED — JACERS DEVELOPMENT</b><br>Made from an idea. Built with persistence.</p><p class="music-credit">Music: Original procedural ambience by Jacer, plus CC0 space tracks from OpenGameArt. Winter Orbit music: &ldquo;Christmas Music&rdquo; by PulseBox, Free Music Archive, CC BY-ND. Choose a soundtrack in Settings.</p>`;
     const community = document.createElement("p"); community.className = "credits-community"; community.append("Join the community: ", createDiscordLink("discord.gg/mV5c2xqjZS"));
-    menu.append(community, createTextButton("Back", showMenu));
+    const legal = document.createElement("p"); legal.className = "credits-community";
+    legal.innerHTML = `<a class="text-button" href="/terms" target="_blank" rel="noopener">Terms of Service</a> <a class="text-button" href="/refunds" target="_blank" rel="noopener">Refund Policy</a>`;
+    menu.append(community, legal, createTextButton("Back", showMenu));
     document.body.replaceChildren(menu);
 }
 
