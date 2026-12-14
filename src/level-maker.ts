@@ -1,5 +1,5 @@
 // — Vslxped
-import type { FlippedRoute, Level, LevelMakerDraft, PowerupKind } from "./types";
+import type { CommunityLevelTheme, FlippedRoute, Level, LevelMakerDraft, PowerupKind } from "./types";
 import { levels } from "./levels";
 import { apiRequest } from "./api";
 import { createMenuButton, createTextButton } from "./ui";
@@ -11,8 +11,45 @@ type LevelMakerContext = {
     showTesterPanel: () => void;
     canEditBuiltInLevels?: () => boolean;
     saveBuiltInLevel?: (index: number, level: Level) => Promise<Level>;
-    startPreview: (index: number, returnToEditor: () => void) => void;
+    startPreview: (index: number, returnToEditor: (cleared: boolean) => void) => void;
+    /** Present when the maker is opened by a player to build a community level. */
+    community?: {
+        save: (level: Level, id?: string) => Promise<string>;
+        submit: (id: string) => Promise<void>;
+        back: () => void;
+    };
 };
+
+export const COMMUNITY_THEMES: { id: CommunityLevelTheme; label: string }[] = [
+    { id: "deep-space", label: "Deep space" },
+    { id: "nebula", label: "Nebula" },
+    { id: "solar", label: "Solar flare" },
+    { id: "frost", label: "Frost" },
+    { id: "void", label: "Void" },
+];
+
+// Starter layouts only place tiles on columns; the editor collects a level by
+// column, so the row is just where the tile is drawn.
+const MAKER_TEMPLATES: { name: string; build: (length: number) => [number, string][] }[] = [
+    { name: "Warm-up run", build: (length) => {
+        const placed: [number, string][] = [];
+        for (let column = 5; column <= length - 3; column += 6) placed.push([column, "wall"]);
+        for (let column = 9; column <= length - 3; column += 8) placed.push([column, "spike"]);
+        for (let column = 13; column <= length - 3; column += 10) placed.push([column, "enemy"]);
+        return placed;
+    } },
+    { name: "Spike gauntlet", build: (length) => {
+        const placed: [number, string][] = [[3, "powerupShield"]];
+        for (let column = 5; column <= length - 3; column += 3) placed.push([column, column % 2 ? "spike" : "block"]);
+        placed.push([Math.floor(length / 2), "gravity"]);
+        return placed;
+    } },
+    { name: "Boss arena", build: (length) => {
+        const placed: [number, string][] = [[3, "powerupRapid"], [5, "wall"], [9, "enemy"], [12, "wall"]];
+        placed.push([Math.floor(length / 2), "miniBoss"], [Math.max(14, length - 4), "titan"]);
+        return placed.filter(([column]) => column <= length - 2);
+    } },
+];
 
 export function levelToMakerDraft(level: Level, sourceLevelIndex?: number): LevelMakerDraft {
     const columns = Math.max(24, Math.min(100, level.length));
@@ -49,10 +86,12 @@ export function levelToMakerDraft(level: Level, sourceLevelIndex?: number): Leve
 }
 
 export function createLevelMaker(context: LevelMakerContext) {
-    const { powerupLabels, configurePortalDistribution, showLevelMenu, showTesterPanel, canEditBuiltInLevels, saveBuiltInLevel, startPreview } = context;
+    const { powerupLabels, configurePortalDistribution, showLevelMenu, showTesterPanel, canEditBuiltInLevels, saveBuiltInLevel, startPreview, community } = context;
     function showLevelMaker(draft?: LevelMakerDraft) {
-        const menu = document.createElement("main"); menu.className = "menu-screen maker-screen";
-        const editingBuiltIn = draft?.sourceLevelIndex !== undefined && !draft.customId;
+        const menu = document.createElement("main"); menu.className = `menu-screen maker-screen${community ? " community-maker" : ""}`;
+        let communityId = draft?.communityId;
+        let theme: CommunityLevelTheme = draft?.theme ?? "deep-space";
+        const editingBuiltIn = !community && draft?.sourceLevelIndex !== undefined && !draft.customId;
         const sourceLevel = draft?.sourceLevelIndex !== undefined
             ? levels[draft.sourceLevelIndex]
             : draft?.customId ? levels.find((level) => level.customId === draft.customId) : undefined;
@@ -61,7 +100,9 @@ export function createLevelMaker(context: LevelMakerContext) {
         // Start with a compact grid, then grow the timeline when the author
         // extends the route so the initial editor stays easy to scan.
         let gridColumns = Math.max(24, routeLength);
-        menu.innerHTML = `<p class="eyebrow">JACER WORKSHOP / LEVEL EDITOR</p><h1>${editingBuiltIn ? "Edit a" : "Build a"} <em>route</em></h1><p class="menu-copy">Playtest your draft before publishing. Built-in route edits are shared with every player after an authorized admin or owner saves them.</p>`;
+        menu.innerHTML = community
+            ? `<p class="eyebrow">COMMUNITY LEVELS / LEVEL EDITOR</p><h1>${communityId ? "Edit your" : "Build a"} <em>level</em></h1><p class="menu-copy">Paint tiles by clicking or dragging. Clear your own level in a playtest, then submit it. Staff review every level before other pilots can play it.</p>`
+            : `<p class="eyebrow">JACER WORKSHOP / LEVEL EDITOR</p><h1>${editingBuiltIn ? "Edit a" : "Build a"} <em>route</em></h1><p class="menu-copy">Playtest your draft before publishing. Built-in route edits are shared with every player after an authorized admin or owner saves them.</p>`;
         const details = document.createElement("div");
         details.className = "maker-details";
         const nameInput = document.createElement("input");
@@ -76,6 +117,21 @@ export function createLevelMaker(context: LevelMakerContext) {
         briefingInput.value = draft?.briefing ?? "";
         briefingInput.setAttribute("aria-label", "Level briefing");
         details.append(nameInput, briefingInput);
+        if (community) {
+            const themeSelect = document.createElement("select");
+            themeSelect.className = "maker-theme-select";
+            themeSelect.setAttribute("aria-label", "Level theme");
+            COMMUNITY_THEMES.forEach(({ id, label }) => {
+                const option = document.createElement("option");
+                option.value = id;
+                option.textContent = `Theme: ${label}`;
+                themeSelect.append(option);
+            });
+            themeSelect.value = theme;
+            themeSelect.addEventListener("change", () => { theme = themeSelect.value as CommunityLevelTheme; menu.dataset.levelTheme = theme; });
+            menu.dataset.levelTheme = theme;
+            details.append(themeSelect);
+        }
         const lengthControl = document.createElement("section");
         lengthControl.className = "maker-length-control";
         const lengthHeading = document.createElement("b");
@@ -103,7 +159,7 @@ export function createLevelMaker(context: LevelMakerContext) {
         lengthValue.textContent = `${routeLength} columns`;
         lengthInputs.append(lengthRange, lengthNumber, lengthValue);
         lengthControl.append(lengthHeading, lengthCopy, lengthInputs);
-        const existingWorkshopLevels = levels.filter((level) => Boolean(level.customId) && !level.localOnly);
+        const existingWorkshopLevels = community ? [] : levels.filter((level) => Boolean(level.customId) && !level.localOnly);
         if (existingWorkshopLevels.length) {
             const editSection = document.createElement("section");
             editSection.className = "maker-existing-levels";
@@ -147,13 +203,15 @@ export function createLevelMaker(context: LevelMakerContext) {
             }
         }
         const toolbar = document.createElement("nav"); toolbar.className = "maker-toolbar";
-        const undo = document.createElement("button"); undo.className = "maker-tool-button"; undo.type = "button"; undo.textContent = "Undo";
+        const undo = document.createElement("button"); undo.className = "maker-tool-button"; undo.type = "button"; undo.textContent = "Undo"; undo.title = "Undo (Ctrl+Z)";
+        const redo = document.createElement("button"); redo.className = "maker-tool-button"; redo.type = "button"; redo.textContent = "Redo"; redo.title = "Redo (Ctrl+Y)";
         const clear = document.createElement("button"); clear.className = "maker-tool-button danger"; clear.type = "button"; clear.textContent = "Clear area";
         const modeLabel = document.createElement("span"); modeLabel.className = "maker-mode-label"; modeLabel.textContent = "BUILD MODE";
         const buildMode = document.createElement("button"); buildMode.className = "maker-tool-button selected"; buildMode.type = "button"; buildMode.textContent = "Build";
         const eraseMode = document.createElement("button"); eraseMode.className = "maker-tool-button"; eraseMode.type = "button"; eraseMode.textContent = "Delete";
-        toolbar.append(undo, clear, modeLabel, buildMode, eraseMode);
-        const prestigeToggle = document.createElement("label"); prestigeToggle.className = "maker-mode-label"; prestigeToggle.innerHTML = `<input type="checkbox"> Prestige route`;
+        buildMode.title = "Build (B)"; eraseMode.title = "Delete (E)";
+        toolbar.append(undo, redo, clear, modeLabel, buildMode, eraseMode);
+        const prestigeToggle = document.createElement("label"); prestigeToggle.className = "maker-mode-label"; prestigeToggle.innerHTML = `<input type="checkbox"> ${community ? "Flipped planet route" : "Prestige route"}`;
         const prestigeRouteInput = prestigeToggle.querySelector<HTMLInputElement>("input")!;
         prestigeRouteInput.checked = draft?.prestige ?? false;
         toolbar.append(prestigeToggle);
@@ -168,7 +226,7 @@ export function createLevelMaker(context: LevelMakerContext) {
         prestigeRequirementInput.value = String(draft?.prestigeRequirement ?? sourceLevel?.prestigeRequirement ?? 1);
         prestigeRequirementInput.setAttribute("aria-label", "Prestige needed");
         prestigeRequirementLabel.append(prestigeRequirementInput);
-        prestigeRequirementLabel.hidden = !prestigeRouteInput.checked;
+        prestigeRequirementLabel.hidden = Boolean(community) || !prestigeRouteInput.checked;
         toolbar.append(prestigeRequirementLabel);
         const areaState = document.createElement("span"); areaState.className = "maker-area-state";
         const palette = document.createElement("nav"); palette.className = "maker-palette";
@@ -176,12 +234,25 @@ export function createLevelMaker(context: LevelMakerContext) {
         paletteHint.className = "maker-palette-hint";
         paletteHint.textContent = "Empty base plate — add only the platforms, hazards, enemies, collectibles, and power-ups you want.";
         palette.append(paletteHint);
-        const tiles = ["empty", "wall", "block", "spike", "gravity", "portal", "asteroid", "special", "enemy", "miniBoss", "titan", "exitKey", "powerupShield", "powerupBoost", "powerupRapid", "powerupCannon", "powerupStar"];
+        // Community levels never hold reward asteroids or secret-route portals.
+        const communityHiddenTiles = new Set(["portal", "asteroid", "special"]);
+        const tiles = ["empty", "wall", "block", "spike", "gravity", "portal", "asteroid", "special", "enemy", "miniBoss", "titan", "exitKey", "powerupShield", "powerupBoost", "powerupRapid", "powerupCannon", "powerupStar"]
+            .filter((tile) => !community || !communityHiddenTiles.has(tile));
         const powerupTileKinds: Record<string, PowerupKind> = { powerupShield: "shield", powerupBoost: "boost", powerupRapid: "rapid", powerupCannon: "cannon", powerupStar: "star" };
         const makerCellClass = (kind: string) => `maker-cell ${kind}${powerupTileKinds[kind] ? ` powerup ${powerupTileKinds[kind]}` : ""}`;
         let selectedTile = "empty";
         let deleteMode = false;
-        const history: { tiles: string[]; flippedTiles: string[] }[] = [];
+        type MakerSnapshot = { tiles: string[]; flippedTiles: string[] };
+        const history: MakerSnapshot[] = [];
+        const redoHistory: MakerSnapshot[] = [];
+        const snapshot = (): MakerSnapshot => ({ tiles: cells.map((item) => item.dataset.kind ?? "empty"), flippedTiles: flippedCells.map((item) => item.dataset.kind ?? "empty") });
+        const remember = () => { history.push(snapshot()); if (history.length > 200) history.shift(); redoHistory.length = 0; };
+        // Click-and-drag painting: one undo step per stroke.
+        let painting = false;
+        let suppressNextClick = false;
+        const stopPainting = () => { painting = false; };
+        globalThis.addEventListener("pointerup", stopPainting);
+        globalThis.addEventListener("pointercancel", stopPainting);
         const tileLabels: Record<string, string> = { empty: "Erase", wall: "Platform", block: "Block", miniBoss: "Dark Knight", titan: "Titan", special: "Special asteroid", exitKey: "Exit key" };
         tileLabels.powerupShield = "Shield power-up"; tileLabels.powerupBoost = "Boost power-up"; tileLabels.powerupRapid = "Rapid power-up"; tileLabels.powerupCannon = "Cannon power-up"; tileLabels.powerupStar = "Rainbow Star";
         const tileIcons: Record<string, string> = {
@@ -243,14 +314,28 @@ export function createLevelMaker(context: LevelMakerContext) {
             cell.disabled = column > routeLength - 2;
             if (cell.disabled) cell.classList.add("maker-cell-disabled");
             cell.setAttribute("aria-label", `${prefix} tile ${index + 1}`);
-            cell.addEventListener("click", () => {
-                if (cell.disabled) return;
-                history.push({ tiles: cells.map((item) => item.dataset.kind ?? "empty"), flippedTiles: flippedCells.map((item) => item.dataset.kind ?? "empty") });
+            const paint = () => {
                 const next = deleteMode ? "empty" : selectedTile;
+                if (cell.disabled || cell.dataset.kind === next) return;
                 cell.dataset.kind = next;
                 cell.className = makerCellClass(next);
                 cell.textContent = next === "empty" || next === "gravity" ? "" : next === "exitKey" ? "K" : powerupTileKinds[next] ? powerupLabels[powerupTileKinds[next]].slice(0, 1) : "";
                 updateFlippedTab();
+            };
+            cell.addEventListener("pointerdown", (event) => {
+                if (cell.disabled || event.button !== 0) return;
+                event.preventDefault();
+                remember();
+                painting = true;
+                suppressNextClick = true;
+                paint();
+            });
+            cell.addEventListener("pointerenter", () => { if (painting) paint(); });
+            cell.addEventListener("click", () => {
+                if (suppressNextClick) { suppressNextClick = false; return; }
+                if (cell.disabled) return;
+                remember();
+                paint();
             });
             target.append(cell);
             return cell;
@@ -340,6 +425,9 @@ export function createLevelMaker(context: LevelMakerContext) {
             length: routeLength,
             customId: draft?.customId,
             sourceLevelIndex: draft?.sourceLevelIndex,
+            communityId,
+            theme,
+            clearedSignature: draft?.clearedSignature,
         });
         const updatePaletteForArea = () => {
             const inFlippedArea = !flippedGrid.hidden;
@@ -354,8 +442,45 @@ export function createLevelMaker(context: LevelMakerContext) {
         const showMainGrid = () => { grid.hidden = false; flippedGrid.hidden = true; normalTab.hidden = true; buildMode.textContent = "Build"; updatePaletteForArea(); };
         normalTab.addEventListener("click", showMainGrid);
         flippedTab.addEventListener("click", () => { grid.hidden = true; flippedGrid.hidden = false; normalTab.hidden = false; buildMode.textContent = "Flipped build"; updatePaletteForArea(); });
+        const checklist = document.createElement("ul");
+        checklist.className = "maker-checklist";
+        checklist.setAttribute("aria-label", "Level checklist");
+        const stats = document.createElement("p");
+        stats.className = "maker-stats";
+        const signature = () => JSON.stringify([routeLength, prestigeRouteInput.checked, cells.map((cell) => cell.dataset.kind ?? "empty").filter((_, index) => index % gridColumns < routeLength), flippedCells.map((cell) => cell.dataset.kind ?? "empty").filter((_, index) => index % gridColumns < routeLength)]);
+        const isCleared = () => Boolean(draft?.clearedSignature) && draft?.clearedSignature === signature();
+        const countKinds = () => {
+            const counts: Record<string, number> = {};
+            cells.forEach((cell, index) => {
+                if (index % gridColumns + 1 > routeLength - 2) return;
+                const kind = cell.dataset.kind ?? "empty";
+                counts[kind] = (counts[kind] ?? 0) + 1;
+            });
+            return counts;
+        };
+        let submitButton: HTMLButtonElement | null = null;
+        const updateChecklist = () => {
+            const counts = countKinds();
+            const obstacles = (counts.wall ?? 0) + (counts.block ?? 0) + (counts.spike ?? 0) + (counts.gravity ?? 0) + (counts.enemy ?? 0) + (counts.miniBoss ?? 0) + (counts.titan ?? 0);
+            const powerups = Object.keys(powerupTileKinds).reduce((total, kind) => total + (counts[kind] ?? 0), 0);
+            stats.textContent = `${(counts.wall ?? 0) + (counts.block ?? 0)} platforms · ${(counts.spike ?? 0) + (counts.gravity ?? 0)} hazards · ${(counts.enemy ?? 0) + (counts.miniBoss ?? 0) + (counts.titan ?? 0)} enemies · ${powerups} power-ups · ${routeLength} columns`;
+            const items: [boolean, string][] = [
+                [Boolean(nameInput.value.trim()), "Give it a name"],
+                [obstacles >= 3, `Place at least 3 obstacles or enemies (${Math.min(obstacles, 3)}/3)`],
+            ];
+            if (community) items.push([isCleared(), "Clear it yourself in a playtest"]);
+            checklist.replaceChildren(...items.map(([done, text]) => {
+                const item = document.createElement("li");
+                item.className = done ? "done" : "";
+                item.textContent = `${done ? "\u2713" : "\u25cb"} ${text}`;
+                return item;
+            }));
+            if (submitButton) submitButton.disabled = !items.every(([done]) => done);
+        };
+        nameInput.addEventListener("input", updateChecklist);
         const updateFlippedTab = () => {
-            prestigeRequirementLabel.hidden = !prestigeRouteInput.checked;
+            updateChecklist();
+            prestigeRequirementLabel.hidden = Boolean(community) || !prestigeRouteInput.checked;
             const canBuildFlippedArea = prestigeRouteInput.checked && cells.some((cell) => cell.dataset.kind === "gravity");
             flippedTab.hidden = !canBuildFlippedArea;
             areaState.textContent = prestigeRouteInput.checked ? (canBuildFlippedArea ? "PRESTIGE / main route + flipped route" : "PRESTIGE / place a gravity field to enable the flipped route") : "NORMAL / main route only";
@@ -363,20 +488,78 @@ export function createLevelMaker(context: LevelMakerContext) {
         };
         prestigeRouteInput.addEventListener("change", updateFlippedTab);
         const activeCells = () => flippedGrid.hidden ? cells : flippedCells;
-        undo.addEventListener("click", () => {
-            const snapshot = history.pop();
-            if (!snapshot) return;
-            applyCellData(cells, snapshot.tiles);
-            applyCellData(flippedCells, snapshot.flippedTiles);
+        const restore = (state: MakerSnapshot) => {
+            applyCellData(cells, state.tiles);
+            applyCellData(flippedCells, state.flippedTiles);
             updateFlippedTab();
-        });
+        };
+        const undoStep = () => {
+            const previous = history.pop();
+            if (!previous) return;
+            redoHistory.push(snapshot());
+            restore(previous);
+        };
+        const redoStep = () => {
+            const next = redoHistory.pop();
+            if (!next) return;
+            history.push(snapshot());
+            restore(next);
+        };
+        undo.addEventListener("click", undoStep);
+        redo.addEventListener("click", redoStep);
         clear.addEventListener("click", () => {
-            history.push({ tiles: cells.map((item) => item.dataset.kind ?? "empty"), flippedTiles: flippedCells.map((item) => item.dataset.kind ?? "empty") });
+            remember();
             applyCellData(activeCells(), []);
             updateFlippedTab();
         });
-        buildMode.addEventListener("click", () => { deleteMode = false; modeLabel.textContent = "BUILD MODE"; buildMode.classList.add("selected"); eraseMode.classList.remove("selected"); });
-        eraseMode.addEventListener("click", () => { deleteMode = true; modeLabel.textContent = "DELETE MODE"; eraseMode.classList.add("selected"); buildMode.classList.remove("selected"); });
+        const setBuildMode = () => { deleteMode = false; modeLabel.textContent = "BUILD MODE"; buildMode.classList.add("selected"); eraseMode.classList.remove("selected"); };
+        const setDeleteMode = () => { deleteMode = true; modeLabel.textContent = "DELETE MODE"; eraseMode.classList.add("selected"); buildMode.classList.remove("selected"); };
+        buildMode.addEventListener("click", setBuildMode);
+        eraseMode.addEventListener("click", setDeleteMode);
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (!menu.isConnected) {
+                document.removeEventListener("keydown", onKeyDown);
+                globalThis.removeEventListener("pointerup", stopPainting);
+                globalThis.removeEventListener("pointercancel", stopPainting);
+                return;
+            }
+            const target = event.target as HTMLElement | null;
+            if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) return;
+            if (document.querySelector(".action-dialog-overlay")) return;
+            const key = event.key.toLowerCase();
+            if ((event.ctrlKey || event.metaKey) && key === "z") { event.preventDefault(); if (event.shiftKey) redoStep(); else undoStep(); }
+            else if ((event.ctrlKey || event.metaKey) && key === "y") { event.preventDefault(); redoStep(); }
+            else if (!event.ctrlKey && !event.metaKey && !event.altKey && key === "b") setBuildMode();
+            else if (!event.ctrlKey && !event.metaKey && !event.altKey && key === "e") setDeleteMode();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        const templates = document.createElement("section");
+        templates.className = "maker-templates";
+        const templatesTitle = document.createElement("span");
+        templatesTitle.className = "maker-palette-group-title";
+        templatesTitle.textContent = "Start from a template";
+        templates.append(templatesTitle);
+        MAKER_TEMPLATES.forEach((template) => {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "maker-tool-button";
+            button.textContent = template.name;
+            button.addEventListener("click", () => {
+                remember();
+                const values = Array<string>(gridColumns * 6).fill("empty");
+                template.build(routeLength).forEach(([column, kind]) => {
+                    if (column < 1 || column > routeLength - 2) return;
+                    // Stack tiles that share a column instead of overwriting.
+                    let row = 0;
+                    while (row < 5 && values[row * gridColumns + column - 1] !== "empty") row++;
+                    values[row * gridColumns + column - 1] = kind;
+                });
+                applyCellData(cells, values);
+                showMainGrid();
+                updateFlippedTab();
+            });
+            templates.append(button);
+        });
         const collectLevel = (): Level | null => {
             const name = nameInput.value.trim();
             if (!name || /[<>]/.test(name)) { saveStatus.textContent = "Enter a level name using plain text."; return null; }
@@ -427,6 +610,7 @@ export function createLevelMaker(context: LevelMakerContext) {
                 if (tile === "titan") { level.boss = true; level.bossIndex = column; }
                 if (powerupTileKinds[tile] && !level.powerups!.some((powerup) => powerup.index === column)) level.powerups!.push({ index: column, kind: powerupTileKinds[tile] });
             });
+            if (community) level.theme = theme;
             if (level.prestige && level.gravity.length) {
                 const route: FlippedRoute = { walls: [], enemies: [], spikes: [], gravity: [], powerups: [], key: Math.min(routeLength - 2, Math.max(1, sourceLevel?.flippedRoute?.key ?? 23)) };
                 flippedCells.forEach((cell, cellIndex) => {
@@ -450,6 +634,7 @@ export function createLevelMaker(context: LevelMakerContext) {
             const level = collectLevel();
             if (!level) return;
             const draftSnapshot = currentDraft();
+            const playtestSignature = signature();
             // A playtest is an exact preview of the editor grid. Do not carry
             // hidden portal/boss metadata from a built-in source route into it.
             const previewLevel = structuredClone(level);
@@ -459,7 +644,8 @@ export function createLevelMaker(context: LevelMakerContext) {
             delete previewLevel.secret;
             if (previewLevel.bossIndex === undefined) previewLevel.boss = false;
             const previewIndex = levels.push(previewLevel) - 1;
-            startPreview(previewIndex, () => showLevelMaker(draftSnapshot));
+            if (community) previewLevel.asteroids = [];
+            startPreview(previewIndex, (cleared) => showLevelMaker(cleared ? { ...draftSnapshot, clearedSignature: playtestSignature } : draftSnapshot));
         });
         const save = createMenuButton(editingBuiltIn ? "Save built-in changes" : draft?.customId ? "Save level changes" : "Publish shared level", async () => {
             const level = collectLevel();
@@ -503,9 +689,40 @@ export function createLevelMaker(context: LevelMakerContext) {
             }
 
         });
-        updateFlippedTab();
         toolbar.append(areaState, normalTab, flippedTab);
-        menu.append(details, lengthControl, toolbar, gridViewport, palette, playtest, save, saveStatus, createTextButton("Back to control center", () => showTesterPanel()));
+        if (community) {
+            const saveCommunityLevel = async (alsoSubmit: boolean) => {
+                const level = collectLevel();
+                if (!level) return;
+                communitySave.disabled = true;
+                if (submitButton) submitButton.disabled = true;
+                saveStatus.textContent = alsoSubmit ? "Saving and sending for review..." : "Saving draft...";
+                try {
+                    const { customId: _customId, localOnly: _localOnly, ...levelData } = level;
+                    communityId = await community.save(levelData, communityId);
+                    if (alsoSubmit) {
+                        await community.submit(communityId);
+                        community.back();
+                        return;
+                    }
+                    saveStatus.textContent = "Draft saved. Only you can see it until staff approve it.";
+                } catch (error) {
+                    saveStatus.textContent = error instanceof Error ? error.message : "Could not save your level.";
+                }
+                communitySave.disabled = false;
+                updateChecklist();
+            };
+            const communitySave = createMenuButton("Save draft", () => void saveCommunityLevel(false));
+            submitButton = createMenuButton("Submit for review", () => void saveCommunityLevel(true));
+            const actions = document.createElement("div");
+            actions.className = "maker-actions";
+            actions.append(playtest, communitySave, submitButton);
+            updateFlippedTab();
+            menu.append(details, lengthControl, templates, toolbar, gridViewport, stats, palette, checklist, actions, saveStatus, createTextButton("Back to community levels", () => community.back()));
+        } else {
+            updateFlippedTab();
+            menu.append(details, lengthControl, templates, toolbar, gridViewport, stats, palette, checklist, playtest, save, saveStatus, createTextButton("Back to control center", () => showTesterPanel()));
+        }
         document.body.replaceChildren(menu);
     }
 

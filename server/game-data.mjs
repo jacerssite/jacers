@@ -19,9 +19,9 @@ export const USER_ROLES = ["owner", "developer", "admin", "moderator", "level-ma
 export const ROLE_PERMISSIONS = {
   owner: new Set(["*"]),
   developer: new Set(["*"]),
-  admin: new Set(["tester-tools", "moderation", "content:codes", "content:messages", "content:update-log", "levels:manage", "levels:workshop"]),
+  admin: new Set(["tester-tools", "moderation", "content:codes", "content:messages", "content:update-log", "levels:manage", "levels:workshop", "levels:review"]),
   moderator: new Set(["moderation"]),
-  "level-maker": new Set(["levels:workshop"]),
+  "level-maker": new Set(["levels:workshop", "levels:review"]),
   tester: new Set(["tester-tools"]),
   player: new Set(),
 };
@@ -307,6 +307,27 @@ export function validateWorkshopLevel(value) {
     level.flippedRoute = Object.fromEntries(["walls", "enemies", "spikes", "gravity", "powerups", "key"]
       .filter((field) => route[field] !== undefined)
       .map((field) => [field, structuredClone(route[field])]));
+  }
+  return level;
+}
+
+export const COMMUNITY_LEVEL_THEMES = ["deep-space", "nebula", "solar", "frost", "void"];
+
+// Player-made levels are played in a sandbox: they never grant currency,
+// progress, leaderboard times, or secret-route access. Strip every field that
+// ties a route to rewards or to the campaign before it is stored.
+export function validateCommunityLevel(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const level = validateWorkshopLevel({ ...value, asteroids: [], specialAsteroids: undefined, portals: undefined });
+  if (!level) return null;
+  for (const field of ["specialAsteroids", "portals", "secret", "secretId", "secretPortals", "secretKey", "prestigeRequirement", "type"]) delete level[field];
+  level.asteroids = [];
+  if (level.flippedRoute && !level.prestige) delete level.flippedRoute;
+  const obstacleCount = level.walls.length + (level.blocks?.length ?? 0) + level.enemies.length + level.spikes.length + level.gravity.length + (level.miniBosses?.length ?? 0) + (level.boss ? 1 : 0);
+  if (obstacleCount < 3) return null;
+  if (value.theme !== undefined) {
+    if (!COMMUNITY_LEVEL_THEMES.includes(value.theme)) return null;
+    level.theme = value.theme;
   }
   return level;
 }

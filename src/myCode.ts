@@ -8,6 +8,7 @@ import { createDiscordLink, createMenuButton, createPasswordField, createTextBut
 import { createShipArtMarkup, createCssShipArtMarkup } from "./ship-art";
 import { drawTrailParticles } from "./trail";
 import { createLevelMaker } from "./level-maker";
+import { renderAdminCommunityLevelReviews, renderCommunityLevels, type CommunityLevel } from "./community-levels";
 import { createTitleBadge } from "./title-style";
 import { loadManagedUsers } from "./managed-users";
 import { createCustomization } from "./customization";
@@ -66,6 +67,10 @@ let rouletteWheelPockets: RouletteWheelPocket[] = [];
 const testerSettingsDraft = new Map<string, string>();
 let levelMakerPreviewReturn: (() => void) | null = null;
 let isLevelMakerPreview = false;
+// Community levels reuse the sandboxed preview: no rewards, progress, or times.
+let previewKind: "workshop" | "community" = "workshop";
+let levelMakerPreviewCleared = false;
+let levelMakerPreviewCleanup: (() => void) | null = null;
 let levelMakerPreviewLevelIndex = -1;
 let playerX = 120;
 let playerY = 300;
@@ -365,19 +370,68 @@ const levelMakerRenderer = createLevelMaker({
         }
         return levels[index] ?? result.level;
     },
-    startPreview: (index, returnToEditor) => {
-        isLevelMakerPreview = true;
-        levelMakerPreviewLevelIndex = index;
-        levelMakerPreviewReturn = () => {
-            levels.splice(index, 1);
-            isLevelMakerPreview = false;
-            levelMakerPreviewLevelIndex = -1;
-            levelMakerPreviewReturn = null;
-            returnToEditor();
-        };
-        startGame(index);
+    startPreview: (index, returnToEditor) => startSandboxedLevel(index, "workshop", returnToEditor),
+});
+function startSandboxedLevel(index: number, kind: "workshop" | "community", onReturn: (cleared: boolean) => void) {
+    isLevelMakerPreview = true;
+    previewKind = kind;
+    levelMakerPreviewCleared = false;
+    levelMakerPreviewLevelIndex = index;
+    const theme = levels[index]?.theme;
+    if (theme) document.body.dataset.levelTheme = theme;
+    levelMakerPreviewCleanup = () => {
+        levels.splice(index, 1);
+        isLevelMakerPreview = false;
+        previewKind = "workshop";
+        levelMakerPreviewCleared = false;
+        levelMakerPreviewLevelIndex = -1;
+        levelMakerPreviewReturn = null;
+        levelMakerPreviewCleanup = null;
+        delete document.body.dataset.levelTheme;
+    };
+    levelMakerPreviewReturn = () => {
+        const cleared = levelMakerPreviewCleared;
+        levelMakerPreviewCleanup?.();
+        onReturn(cleared);
+    };
+    startGame(index);
+}
+function playSandboxedLevel(level: Level, kind: "workshop" | "community", onReturn: (cleared: boolean) => void) {
+    const playable: Level = { ...structuredClone(level), asteroids: [], specialAsteroids: [], portals: [], customId: undefined, localOnly: true };
+    delete playable.secretPortals; delete playable.secretKey; delete playable.secretId; delete playable.secret;
+    if (playable.bossIndex === undefined) playable.boss = false;
+    startSandboxedLevel(levels.push(playable) - 1, kind, onReturn);
+}
+const communityMakerRenderer = createLevelMaker({
+    powerupLabels,
+    configurePortalDistribution,
+    showLevelMenu,
+    showTesterPanel: () => showCommunityLevels(),
+    startPreview: (index, returnToEditor) => startSandboxedLevel(index, "workshop", returnToEditor),
+    community: {
+        save: async (level, id) => {
+            const result = await apiRequest<{ level: CommunityLevel }>(id ? `/community-levels/${encodeURIComponent(id)}` : "/community-levels", { method: id ? "PUT" : "POST", body: JSON.stringify({ level }) });
+            return result.level.id;
+        },
+        submit: async (id) => { await apiRequest(`/community-levels/${encodeURIComponent(id)}/submit`, { method: "POST", body: "{}" }); },
+        back: () => showCommunityLevels("mine"),
     },
 });
+const showCommunityMaker = (draft?: LevelMakerDraft) => {
+    enterAppPage(draft ? () => showCommunityMaker(draft) : showCommunityMaker);
+    communityMakerRenderer(draft);
+};
+const showCommunityLevels = (tab: "browse" | "mine" = "browse") => {
+    enterAppPage(() => showCommunityLevels(tab));
+    renderCommunityLevels({
+        tab,
+        isLoggedIn: () => Boolean(currentOnlineUser),
+        openMaker: showCommunityMaker,
+        play: (level, onReturn) => playSandboxedLevel(level, "community", onReturn),
+        back: showMenu,
+        showAccount: () => showAccount(),
+    });
+};
 const showLevelMaker = (draft?: LevelMakerDraft) => {
     const page = draft ? () => showLevelMaker(draft) : showLevelMaker;
     enterAppPage(page);
@@ -2145,6 +2199,9 @@ function showMenu() {
         showAccount("Change your temporary password before continuing.");
         return;
     }
+    // Leaving a playtest or community level for the home screen discards the
+    // temporary sandbox route instead of leaving it in the route list.
+    levelMakerPreviewCleanup?.();
     // The home screen is the root of the in-app navigation stack.
     appPageHistory.length = 0;
     currentAppPage = showMenu;
@@ -2161,7 +2218,7 @@ function showMenu() {
         menu.className = "menu-screen home-screen";
         menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span></div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
     const menuActions = document.createElement("nav"); menuActions.className = "menu-actions";
-    menuActions.append(createMenuButton("Launch mission", showLevelMenu), createMenuButton("Customization", showCustomization), createMenuButton("Power-up shop", showShop), createMenuButton("Flight settings", showSettings));
+    menuActions.append(createMenuButton("Launch mission", showLevelMenu), createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Customization", showCustomization), createMenuButton("Power-up shop", showShop), createMenuButton("Flight settings", showSettings));
     const accountRail = document.createElement("aside");
     accountRail.className = "account-rail";
     const accountButton = createTextButton(currentOnlineUser ? currentOnlineUser.username : "Account", () => showAccount());
@@ -5053,6 +5110,9 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
     const messageManagement = document.createElement("section");
     messageManagement.className = "tester-player-management";
     messageManagement.hidden = true;
+    const levelReviewManagement = document.createElement("section");
+    levelReviewManagement.className = "tester-player-management community-review-panel";
+    levelReviewManagement.hidden = true;
     const chatFilterManagement = document.createElement("section");
     chatFilterManagement.className = "tester-player-management";
     chatFilterManagement.hidden = true;
@@ -6234,6 +6294,9 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
         { id: "chat-filter", title: "Chat word filter", group: "Owner management", description: "Mask hateful and abusive words in global and direct messages.", panel: chatFilterManagement, onOpen: () => loadOnce("chat-filter", chatFilterManagement, () => renderAdminChatFilterTools(chatFilterManagement)) },
         { id: "titles", title: "Profile titles", group: "Owner management", description: "Create shared titles with route, Golden Body, prestige, or roulette requirements.", panel: titleManagement },
     );
+    if (canWorkshop && !isOfflineOwner) sections.push(
+        { id: "level-reviews", title: "Level reviews", group: isLevelMaker ? "Level workshop" : "Content management", description: "Playtest community levels and approve them before players can see them.", panel: levelReviewManagement, onOpen: () => loadOnce("level-reviews", levelReviewManagement, () => renderAdminCommunityLevelReviews(levelReviewManagement, (level) => playSandboxedLevel(level, "workshop", () => void showTesterPanel()))) },
+    );
     if (isOwner || user.role === "tester") sections.push(
         { id: "holiday-updates", title: "Holiday updates", group: isOwner ? "Owner management" : "Test tools", description: "Launch the Christmas event or preview it safely on this device.", panel: holidayManagement, onOpen: drawHolidayManagement },
     );
@@ -6323,7 +6386,7 @@ async function showTesterPanel(selectedWorld: "normal" | "prestige" = activePlan
         }).catch((error: unknown) => console.error("Control center auto-refresh failed:", error));
     }, 30000);
     form.replaceChildren(...sections.filter((section) => settingsIds.has(section.id)).map((section) => section.panel), saveFooter);
-    content.append(sectionHeader, worldTabs, form, accountManagement, reportManagement, moderationLogManagement, moderationSettingsManagement, codeManagement, messageManagement, chatFilterManagement, updateLogManagement, titleManagement, holidayManagement);
+    content.append(sectionHeader, worldTabs, form, accountManagement, reportManagement, moderationLogManagement, moderationSettingsManagement, codeManagement, messageManagement, chatFilterManagement, updateLogManagement, levelReviewManagement, titleManagement, holidayManagement);
     const navigation = createControlNavigation(sections, (section) => selectSection(section.id));
     function selectSection(id: string) {
         const selected = sections.find((section) => section.id === id);
@@ -7041,7 +7104,7 @@ function startGame(levelIndex = currentLevel) {
             return;
         }
     }
-    if (isPrestigeRouteLocked(level)) {
+    if (!isLevelMakerPreview && isPrestigeRouteLocked(level)) {
         const required = Math.min(level.prestigeRequirement ?? 1, prestigeMax);
         const screen = document.createElement("main");
         screen.className = "menu-screen";
@@ -7090,8 +7153,12 @@ function showWinScreen() {
     if (isLevelMakerPreview) {
         const screen = document.createElement("main");
         screen.className = "win-screen win-screen-animation";
-        screen.innerHTML = `<p class="eyebrow">WORKSHOP PLAYTEST</p><h1>Route <em>cleared</em></h1><p class="time-result">${formatTime(elapsedMilliseconds)}</p><p class="menu-copy">This was only a draft playtest. The level has not been published or saved.</p>`;
-        screen.append(createMenuButton("Playtest again", () => startGame(currentLevel)), createTextButton("Back to level maker", () => showLevelMenu()));
+        levelMakerPreviewCleared = true;
+        const community = previewKind === "community";
+        screen.innerHTML = community
+            ? `<p class="eyebrow">COMMUNITY LEVEL</p><h1>Level <em>cleared</em></h1><p class="time-result">${formatTime(elapsedMilliseconds)}</p><p class="menu-copy">Community levels are just for fun. They do not change your rewards, progress, or leaderboard times.</p>`
+            : `<p class="eyebrow">WORKSHOP PLAYTEST</p><h1>Route <em>cleared</em></h1><p class="time-result">${formatTime(elapsedMilliseconds)}</p><p class="menu-copy">This was only a draft playtest. The level has not been published or saved.</p>`;
+        screen.append(createMenuButton(community ? "Play again" : "Playtest again", () => startGame(currentLevel)), createTextButton(community ? "Back to community levels" : "Back to level maker", () => showLevelMenu()));
         document.body.replaceChildren(screen);
         return;
     }
@@ -7293,14 +7360,14 @@ function showGameOver(reason = "Your hull took a hit.") {
     const screen = document.createElement("main");
     screen.className = "win-screen game-over-screen";
     screen.innerHTML = `<p class="eyebrow">SIGNAL LOST</p><h1>Hull <em>breach</em></h1><p class="menu-copy">${reason} The sector is still waiting.</p>`;
-    const quickRestart = createMenuButton(isLevelMakerPreview ? "Quick restart playtest" : "Quick restart", () => startGame(currentLevel));
+    const quickRestart = createMenuButton(isLevelMakerPreview && previewKind === "workshop" ? "Quick restart playtest" : "Quick restart", () => startGame(currentLevel));
     quickRestart.setAttribute("aria-label", "Quickly restart the current level");
     screen.append(quickRestart);
     const restartHint = document.createElement("small");
     restartHint.className = "restart-hint";
     restartHint.textContent = `Press ${formatControlBinding(controlBindings.restart)} to restart instantly`;
     screen.append(restartHint);
-    if (isLevelMakerPreview) screen.append(createTextButton("Back to level maker", () => showLevelMenu()));
+    if (isLevelMakerPreview) screen.append(createTextButton(previewKind === "community" ? "Back to community levels" : "Back to level maker", () => showLevelMenu()));
     else screen.append(createTextButton("Mission select", showLevelMenu), createPageCounter());
     document.body.replaceChildren(screen);
 }
@@ -8330,11 +8397,15 @@ if (portalTravelInProgress) return;
     });
     levelAsteroids.forEach((asteroid, index) => { if (!asteroid.claimed && Math.abs(playerX + 24 - asteroid.x) < 42 && Math.abs(playerY + 28 - asteroid.y) < 58) {
         asteroid.claimed = true;
-        const claimedAsteroids = getClaimedAsteroids(currentLevel);
-        claimedAsteroids.add(index);
-        saveClaimedAsteroids(currentLevel, claimedAsteroids);
+        if (!isLevelMakerPreview) {
+            const claimedAsteroids = getClaimedAsteroids(currentLevel);
+            claimedAsteroids.add(index);
+            saveClaimedAsteroids(currentLevel, claimedAsteroids);
+        }
         const levelName = levels[currentLevel].name;
-        if (currentOnlineUser) {
+        if (isLevelMakerPreview) {
+            // Playtests and community levels never pay out rewards.
+        } else if (currentOnlineUser) {
             const rewardKey = `${levelName}\u0000${index}`;
             pendingAsteroidRewards.set(rewardKey, { level: levelName, levelIndex: currentLevel, asteroidIndex: index });
             void submitAsteroidReward(levelName, currentLevel, index);
@@ -8348,7 +8419,7 @@ if (portalTravelInProgress) return;
             localStorage.setItem("orbit-claims", String(asteroidsClaimed));
         }
         claimLabel.textContent = `${levelAsteroids.filter((item) => item.claimed).length} / ${levelAsteroids.length}`;
-        statusLabel.textContent = currentOnlineUser
+        statusLabel.textContent = isLevelMakerPreview ? "Practice asteroid collected. Playtests do not grant rewards." : currentOnlineUser
             ? "Asteroid secured. Banking the verified reward..."
             : asteroid.present ? "Present secured for the winter wheel." : asteroid.special ? "Special asteroid secured. Spend it in the roll wheel." : "Asteroid claimed. This one is secured permanently.";
         document.querySelectorAll(".asteroid")[index]?.classList.add("claimed");
