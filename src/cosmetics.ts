@@ -108,6 +108,8 @@ export const avatars: AvatarStyle[] = [
     { name: "Stellar Legend", color: "#ff6600", shape: "ring", required: 0, defaultSkin: 25, prestige: 3, cssArt: "stellar-legend" },
     { name: "North Star", color: "#f6c46e", shape: "classic", required: 0, defaultSkin: 26, holiday: "christmas", limited: true, cssArt: "north-star" },
     { name: "Sleigh", color: "#d92038", shape: "ring", required: 0, defaultSkin: 27, holiday: "christmas", limited: true, cssArt: "sleigh" },
+    // Only given out on December 25 itself; never on a wheel or by catch-up.
+    { name: "Christmas Morning", color: "#1f9d55", shape: "classic", required: 0, defaultSkin: 28, holiday: "christmas", limited: true, christmasDay: true, cssArt: "christmas-morning" },
 ];
 
 export function getCosmeticRarity(item: { required: number; secret?: boolean; boss?: boolean; prestige?: number; golden?: boolean; jackpot?: boolean }): Rarity {

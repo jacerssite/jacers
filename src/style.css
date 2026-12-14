@@ -473,7 +473,7 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .trail-preview-scene .preview-ship { position: absolute; top: 0; left: 0; width: 42px; height: 34px; border-width: 3px; }
 .trail-preview-scene .preview-ship span { top: 5px; left: 8px; width: 18px; height: 13px; border-width: 2px; }
 .trail-preview-scene .preview-ship i { bottom: -11px; left: 12px; width: 12px; height: 14px; }
-.color-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 12px; }
+.color-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); justify-items: center; gap: 12px; }
 .appearance-group-title { margin: 14px 0 6px; color: #f6c46e; }
 .cosmetic-group-section { margin: 18px 0 24px; padding-top: 12px; border-top: 1px solid #385267; }
 .cosmetic-group-section .setting-title { margin: 0 0 8px; color: #f6c46e; font: 700 .82rem 'DM Mono', monospace; letter-spacing: 1.2px; text-transform: uppercase; }
@@ -2000,3 +2000,43 @@ body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radi
 	.home-top-bar { top: 12px; left: 12px; gap: 8px; }
 	.home-screen .home-top-bar .account-rail { position: static; }
 }
+
+/* Customization preview: show the ship color as a chip and a name. */
+.ship-preview-details { display: inline-flex; align-items: center; gap: 6px; text-align: center; }
+.ship-preview-color { flex: none; width: 10px; height: 10px; border: 1px solid #f3f5e988; border-radius: 50%; background: var(--ship-color-choice); }
+
+/* The equipped card always shows a gold ring, even on themed event cards. */
+.customization-panel .cosmetic-card-choice.selected { border-color: #f6c46e; box-shadow: 0 0 0 2px #f6c46e, 0 0 14px #f6c46e55; }
+.customization-panel .cosmetic-card-choice.selected > small[data-ready-text] { color: #f6c46e; font-weight: 700; }
+.customization-panel .cosmetic-card-choice.selected > small[data-ready-text]::before { content: "\2713  "; }
+/* Readable LIMITED label on the red and green event cards. */
+.rarity-limited { color: #ffd2d5; border-color: #ff7a85; background: #e6394633; }
+
+/* Shop polish: the store lines up with the other shop panels, its notice is
+   centered, and every Buy button sits on the same line at the card bottom. */
+.store-section { width: min(680px, 90vw); }
+.store-status { text-align: center; line-height: 1.5; }
+.store-status:empty { display: none; }
+.store-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.store-card { grid-template-rows: auto auto 1fr auto; align-content: stretch; }
+.store-card .menu-button { align-self: end; }
+.store-note { text-align: center; line-height: 1.5; }
+
+/* Mission select: cleared sectors are marked, and the leaderboard link gets room. */
+.level-button.cleared { border-color: #5fbf8f88; }
+.level-cleared-tag { float: right; margin-left: 8px; padding: 2px 7px; border: 1px solid #5fbf8f; border-radius: 999px; color: #8fe3b6; font: 700 .55rem 'DM Mono', monospace; font-style: normal; letter-spacing: .5px; }
+.level-menu-leaderboard { margin: 2px 0 12px; }
+
+/* Christmas Day gift on the home screen (December 25 only). */
+.christmas-day-gift { display: grid; justify-items: center; gap: 3px; width: min(340px, 90vw); margin: 0 auto 14px; padding: 12px 16px; border: 1px solid #f6c46e; border-radius: 8px; color: #fff6d8; background: linear-gradient(135deg, #0e4c35, #6d1a2a); box-shadow: 0 0 22px #f6c46e44; cursor: pointer; animation: christmas-gift-glow 2.4s ease-in-out infinite alternate; }
+.christmas-day-gift span { font-size: 1.6rem; }
+.christmas-day-gift b { font: 700 .95rem 'Space Grotesk', sans-serif; }
+.christmas-day-gift small { color: #f6c46e; font: .62rem 'DM Mono', monospace; }
+.christmas-day-gift:hover:not(:disabled), .christmas-day-gift:focus-visible { outline: none; transform: translateY(-2px); box-shadow: 0 0 30px #f6c46e77; }
+.christmas-day-gift.claimed { animation: none; cursor: default; }
+@keyframes christmas-gift-glow { to { box-shadow: 0 0 34px #f6c46e77; } }
+@media (prefers-reduced-motion: reduce) { .christmas-day-gift { animation: none; } }
+.ship-christmas-morning-art { overflow: visible; filter: drop-shadow(0 0 7px #ffe36e88); }
+.ship-christmas-morning-art svg { overflow: visible; }
+.cosmetic-card-choice[data-limited-cosmetic="avatar-christmas-morning"] { border-color: #6ea96c; background: linear-gradient(135deg, #193c32, #4a1f2a 80%); box-shadow: inset 0 0 18px #83c87822, 0 0 10px #f6c46e22; }
+.cosmetic-card-choice[data-limited-cosmetic="avatar-christmas-morning"]::after { content: "DEC 25"; background: #ffe36e; }

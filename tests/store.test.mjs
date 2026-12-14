@@ -92,8 +92,8 @@ test("store purchases go through Stripe Checkout and are granted once, only afte
   };
   const users = collection("users");
   const sessions = collection("user_sessions");
-  const makeUser = async (username) => {
-    const { insertedId } = await users.insertOne({ username, usernameNormalized: username.toLowerCase(), role: "player", humanVerified: true });
+  const makeUser = async (username, role = "player") => {
+    const { insertedId } = await users.insertOne({ username, usernameNormalized: username.toLowerCase(), role, humanVerified: true });
     const token = crypto.randomBytes(32).toString("base64url");
     await sessions.insertOne({ tokenHash: crypto.createHash("sha256").update(token).digest("hex"), userId: insertedId, expiresAt: new Date(Date.now() + 3_600_000) });
     return { id: insertedId, cookie: `jacer_session=${token}` };
@@ -148,10 +148,29 @@ test("store purchases go through Stripe Checkout and are granted once, only afte
 
     const buyer = await makeUser("Buyer_Pilot");
     const other = await makeUser("Other_Pilot");
+    const owner = await makeUser("Store_Owner", "owner");
 
+    // In test mode the store is hidden from players and guests; only owners
+    // can see it and run test purchases.
+    for (const cookie of [undefined, buyer.cookie]) {
+      const hidden = await call("store/products", { cookie });
+      assert.equal(hidden.body.enabled, false, JSON.stringify(hidden));
+      assert.deepEqual(hidden.body.products, []);
+    }
+    assert.equal((await call("store/checkout", { method: "POST", cookie: buyer.cookie, body: { productId: "asteroid-pouch" } })).status, 503, "Players cannot buy while Stripe is in test mode");
+    const ownerPreview = await call("store/products", { cookie: owner.cookie });
+    assert.equal(ownerPreview.body.enabled, true);
+    assert.equal(ownerPreview.body.testMode, true);
+    assert.ok(ownerPreview.body.products.length > 0);
+    assert.equal((await call("store/checkout", { method: "POST", cookie: owner.cookie, body: { productId: "asteroid-pouch" } })).status, 200, "Owners can run test purchases");
+    checkouts.clear();
+
+    // With a live key the store opens for everyone.
+    process.env.STRIPE_SECRET_KEY = "sk_live_fake_for_unit_tests";
+    setStripeClientForTests(fakeStripe);
     const catalog = await call("store/products");
     assert.equal(catalog.body.enabled, true, JSON.stringify(catalog));
-    assert.equal(catalog.body.testMode, true);
+    assert.equal(catalog.body.testMode, false);
     assert.ok(catalog.body.products.some((product) => product.id === "asteroid-crate" && product.priceCents === 299));
 
     assert.equal((await call("store/checkout", { method: "POST", body: { productId: "asteroid-crate" } })).status, 401, "Must be logged in");
