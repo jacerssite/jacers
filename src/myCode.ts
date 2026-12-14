@@ -132,6 +132,11 @@ if (!localStorage.getItem("orbit-skin") && avatars[selectedAvatar]) selectedSkin
 let selectedShipColor = localStorage.getItem("orbit-ship-color") ?? skins[selectedSkin]?.color ?? skins[0].color;
 if (!/^#[0-9a-f]{6}$/i.test(selectedShipColor)) selectedShipColor = skins[selectedSkin]?.color ?? skins[0].color;
 let reducedEffects = localStorage.getItem("orbit-reduced-effects") === "true";
+/** Lets "Reduced effects" also calm the menu animations, not just the flight. */
+function syncUiMotionPreference() {
+    document.documentElement.classList.toggle("reduce-ui-motion", reducedEffects);
+}
+syncUiMotionPreference();
 let levelStartedAt = 0;
 let elapsedMilliseconds = 0;
 let shipFlipped = false;
@@ -889,6 +894,7 @@ function refreshProgressStateFromStorage() {
     const savedShipColor = localStorage.getItem("orbit-ship-color");
     selectedShipColor = savedShipColor && /^#[0-9a-f]{6}$/i.test(savedShipColor) ? savedShipColor : skins[selectedSkin]?.color ?? skins[0].color;
     reducedEffects = localStorage.getItem("orbit-reduced-effects") === "true";
+    syncUiMotionPreference();
     const savedMusicVolume = Number(localStorage.getItem("orbit-music-volume") ?? "0.3");
     musicVolume = Number.isFinite(savedMusicVolume) && savedMusicVolume >= 0 && savedMusicVolume <= 1 ? savedMusicVolume : 0.3;
     musicMuted = localStorage.getItem("orbit-music-muted") === "true";
@@ -2908,7 +2914,7 @@ function showSettings() {
     const effectsInput = document.createElement("input");
     effectsInput.type = "checkbox";
     effectsInput.checked = reducedEffects;
-    effectsInput.addEventListener("change", () => { reducedEffects = effectsInput.checked; localStorage.setItem("orbit-reduced-effects", String(reducedEffects)); });
+    effectsInput.addEventListener("change", () => { reducedEffects = effectsInput.checked; localStorage.setItem("orbit-reduced-effects", String(reducedEffects)); syncUiMotionPreference(); });
     effectsRow.append(effectsInput);
     const musicToggleRow = document.createElement("label");
     musicToggleRow.className = "setting-row";
@@ -3044,17 +3050,29 @@ function showSettings() {
         useRapid: "Use Rapid Fire power-up",
         useCannon: "Use Cannon power-up",
     };
+    const renderBinding = (button: HTMLButtonElement, action: ControlAction, keyText: string) => {
+        const label = document.createElement("span");
+        label.className = "control-binding-label";
+        label.textContent = controlLabels[action];
+        const key = document.createElement("kbd");
+        key.className = "control-binding-key";
+        key.textContent = keyText;
+        button.replaceChildren(label, key);
+        button.setAttribute("aria-label", `${controlLabels[action]}: ${keyText}. Press to change.`);
+    };
     (Object.keys(controlLabels) as ControlAction[]).forEach((action) => {
-        const button = createTextButton(`${controlLabels[action]}: ${formatControlBinding(controlBindings[action])}`, () => {
-            button.textContent = `${controlLabels[action]}: Press a key...`;
+        const button = createTextButton(controlLabels[action], () => {
+            renderBinding(button, action, "Press a key…");
+            button.classList.add("is-listening");
             const captureKey = (event: KeyboardEvent) => {
                 event.preventDefault();
                 event.stopImmediatePropagation();
+                button.classList.remove("is-listening");
                 const code = event.code.toLowerCase();
                 const conflict = (Object.keys(controlBindings) as ControlAction[]).find((item) => item !== action && controlKeysFor(item).includes(code));
                 if (!code || conflict) {
                     controlsStatus.textContent = conflict ? `${formatControlBinding(code)} is already assigned to ${controlLabels[conflict]}.` : "That key cannot be assigned.";
-                    button.textContent = `${controlLabels[action]}: ${formatControlBinding(controlBindings[action])}`;
+                    renderBinding(button, action, formatControlBinding(controlBindings[action]));
                     return;
                 }
                 controlBindings[action] = code;
@@ -3064,13 +3082,17 @@ function showSettings() {
             };
             globalThis.addEventListener("keydown", captureKey, { once: true });
         });
+        button.classList.add("control-binding");
+        renderBinding(button, action, formatControlBinding(controlBindings[action]));
         controlsSection.append(button);
     });
-    controlsSection.append(createTextButton("Reset keyboard controls", () => {
+    const resetControlsButton = createTextButton("Reset keyboard controls", () => {
         controlBindings = { ...DEFAULT_CONTROL_BINDINGS };
         localStorage.setItem("orbit-controls", JSON.stringify(controlBindings));
         showSettings();
-    }), controlsStatus);
+    });
+    resetControlsButton.classList.add("control-reset-button");
+    controlsSection.append(resetControlsButton, controlsStatus);
     // Completion times display.
     const timesSection = document.createElement("section");
     timesSection.className = "settings-times-section";
@@ -3318,7 +3340,7 @@ function showCredits() {
     enterAppPage(showCredits);
     const menu = document.createElement("main"); menu.className = "menu-screen credits-screen";
     // Keep the original crew visible on a dedicated Credits page.
-    menu.innerHTML = `<p class="eyebrow">ORBIT RUN / CREDITS</p><h1>Made by <em>Vslxped Studios</em></h1><p class="menu-copy">A small flight team built every route, ship, and secret.</p><section class="credits-list"><b>vslxped</b><b>Mr. Cline</b><b>riverwth (#1 sql hater)</b></section><p class="credits-signature"><b>VSLXPED — JACERS DEVELOPMENT</b><br>Made from an idea. Built with persistence.</p><p class="music-credit">Music: Original procedural ambience by Jacer, plus CC0 space tracks from OpenGameArt. Winter Orbit music: &ldquo;Christmas Music&rdquo; by PulseBox, Free Music Archive, CC BY-ND. Choose a soundtrack in Settings.</p>`;
+    menu.innerHTML = `<p class="eyebrow">JACER / CREDITS</p><h1>Made by <em>Vslxped Studios</em></h1><p class="menu-copy">A small flight team built every route, ship, and secret.</p><section class="credits-list"><b>vslxped</b><b>Mr. Cline</b><b>riverwth (#1 sql hater)</b></section><p class="credits-signature"><b>VSLXPED — JACERS DEVELOPMENT</b><br>Made from an idea. Built with persistence.</p><p class="music-credit">Music: Original procedural ambience by Jacer, plus CC0 space tracks from OpenGameArt. Winter Orbit music: &ldquo;Christmas Music&rdquo; by PulseBox, Free Music Archive, CC BY-ND. Choose a soundtrack in Settings.</p>`;
     const community = document.createElement("p"); community.className = "credits-community"; community.append("Join the community: ", createDiscordLink("discord.gg/mV5c2xqjZS"));
     const legal = document.createElement("p"); legal.className = "credits-community";
     legal.innerHTML = `<a class="text-button" href="/terms" target="_blank" rel="noopener">Terms of Service</a> <a class="text-button" href="/refunds" target="_blank" rel="noopener">Refund Policy</a>`;
@@ -3329,7 +3351,7 @@ function showCredits() {
 function showUpdateLog() {
     enterAppPage(showUpdateLog);
     const menu = document.createElement("main"); menu.className = "menu-screen update-log-screen";
-    menu.innerHTML = `<p class="eyebrow">ORBIT RUN / FLIGHT UPDATES</p><h1>Update <em>log</em></h1><p class="menu-copy">See the latest additions, fixes, and changes to Jacer.</p>`;
+    menu.innerHTML = `<p class="eyebrow">JACER / FLIGHT UPDATES</p><h1>Update <em>log</em></h1><p class="menu-copy">See the latest additions, fixes, and changes to Jacer.</p>`;
     const updates = document.createElement("section");
     updates.className = "credits-updates";
     const heading = document.createElement("h2");
@@ -3491,8 +3513,7 @@ function showAccount(initialMessage = "") {
                 ["Prestige", `${prestigeLevel} / ${prestigeMax}`],
                 ["Routes cleared", `${getCompletedLevelCount()} / ${levels.length}`],
                 ["Normal routes", `${getNormalRouteCompletionCount()} / ${getNormalRouteCount()}`],
-                ["Golden Body", `${getNormalCompletedLevelCount()} / ${getNormalRouteCount()} under ${formatTime(goldenTimeLimitMs)}`],
-                ["Prestige", canClaimPrestige() ? "Ready" : `${getNormalRouteCompletionCount()} / ${getNormalRouteCount()} normal routes`],
+                [`Golden Body · under ${formatTime(goldenTimeLimitMs)}`, `${getNormalCompletedLevelCount()} / ${getNormalRouteCount()}`],
             ].forEach(([label, value]) => {
                 const item = document.createElement("article");
                 item.innerHTML = `<small></small><b></b>`;
@@ -4382,8 +4403,16 @@ function showAccount(initialMessage = "") {
     render();
 }
 
+const NAMED_CONTROL_KEYS: Record<string, string> = {
+    arrowleft: "← Left", arrowright: "→ Right", arrowup: "↑ Up", arrowdown: "↓ Down",
+    escape: "Esc", enter: "Enter", backspace: "Backspace", tab: "Tab",
+    shiftleft: "Left Shift", shiftright: "Right Shift", controlleft: "Left Ctrl", controlright: "Right Ctrl",
+    altleft: "Left Alt", altright: "Right Alt",
+};
 function formatControlBinding(code: string) {
     if (code === "space") return "Space";
+    if (NAMED_CONTROL_KEYS[code]) return NAMED_CONTROL_KEYS[code];
+    if (code.startsWith("numpad")) return `Num ${code.slice(6)}`;
     if (code.startsWith("key")) return code.slice(3).toUpperCase();
     if (code.startsWith("digit")) return code.slice(5);
     return code.replace(/([a-z])([a-z]*)/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));

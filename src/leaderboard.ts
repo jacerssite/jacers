@@ -60,7 +60,22 @@ export function createLeaderboard(context: LeaderboardContext) {
         const onlinePlayers = document.createElement("div");
         onlinePlayers.className = "online-player-list";
         onlinePresence.append(presenceHeading, presenceStatus, onlinePlayers);
-        menu.append(accountSummary, accountButton, levelPicker, serviceStatus, onlinePresence, list, adminPanel, createTextButton("Mission select", showLevelMenu), createTextButton("Back", showMenu));
+        levelPicker.setAttribute("aria-label", "Leaderboard level");
+        const levelField = document.createElement("label");
+        levelField.className = "leaderboard-level-field";
+        const levelFieldText = document.createElement("span");
+        levelFieldText.textContent = "Level";
+        levelField.append(levelFieldText, levelPicker);
+        const accountBox = document.createElement("div");
+        accountBox.className = "leaderboard-account";
+        accountBox.append(accountSummary, accountButton);
+        const toolbar = document.createElement("div");
+        toolbar.className = "leaderboard-toolbar";
+        toolbar.append(levelField, accountBox);
+        const footer = document.createElement("div");
+        footer.className = "leaderboard-footer";
+        footer.append(createTextButton("Mission select", showLevelMenu), createTextButton("Back", showMenu));
+        menu.append(toolbar, onlinePresence, serviceStatus, list, adminPanel, footer);
         document.body.replaceChildren(menu);
 
         const refreshOnlinePlayers = async () => {
@@ -122,6 +137,7 @@ export function createLeaderboard(context: LeaderboardContext) {
                     ? `Signed in as ${session.user.username}${getRoleBadge(session.user.role) ? ` / ${getRoleBadge(session.user.role)}` : ""}`
                     : "Sign in or create a username account to submit a time.";
                 accountButton.textContent = session.user ? "Account / Sign out" : "Sign in / Create account";
+                list.dataset.level = levelPicker.value;
                 renderLeaderboardEntries(list, response.entries, session.user);
                 serviceStatus.textContent = response.entries.length ? `${response.entries.length} online best runs` : "No online runs have been submitted yet.";
                 if (session.user?.role === "owner" || session.user?.role === "developer") renderOwnerControls(adminPanel, settings, () => showLeaderboard());
@@ -147,7 +163,8 @@ export function createLeaderboard(context: LeaderboardContext) {
         }
         entries.forEach((entry, index) => {
             const row = document.createElement("div");
-            row.className = "leaderboard-entry";
+            row.className = `leaderboard-entry${index < 3 ? ` leaderboard-top leaderboard-rank-${index + 1}` : ""}${user && user.username.toLowerCase() === entry.username.toLowerCase() ? " is-you" : ""}`;
+            row.style.setProperty("--row-index", String(Math.min(index, 12)));
             const rank = document.createElement("b");
             rank.textContent = String(index + 1).padStart(2, "0");
             const username = createTextButton(entry.username, () => showLeaderboardPlayerProfile(entry.userId, showLeaderboard));
@@ -159,10 +176,13 @@ export function createLeaderboard(context: LeaderboardContext) {
             playerLevel.textContent = entry.level;
             const abilities = document.createElement("small");
             abilities.className = "leaderboard-abilities";
-            abilities.textContent = `Abilities: ${entry.abilities.length ? entry.abilities.map(formatAbilityName).join(", ") : "None"}`;
+            abilities.textContent = entry.abilities.length ? entry.abilities.map(formatAbilityName).join(" · ") : "No abilities";
             const time = document.createElement("strong");
             time.textContent = formatTime(entry.timeMs);
-            row.append(rank, username, playerLevel, time, abilities);
+            // Every row on this list is for the selected level, so the level
+            // name only shows when it differs (an owner-edited entry).
+            row.append(rank, username, time, abilities);
+            if (entry.level !== container.dataset.level) row.append(playerLevel);
             if (user && entry.userId) {
                 const add = document.createElement("button");
                 add.type = "button";
