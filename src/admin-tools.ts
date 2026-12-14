@@ -831,3 +831,48 @@ export async function renderAdminUpdateLog(container: HTMLElement, entriesFromSe
     container.append(heading, description, form);
 }
 
+
+type StoreAdminStatus = { enabled: boolean; mode: "test" | "live"; webhook: { configured: boolean; source?: string; url?: string | null }; paidPurchases: number };
+
+/** Owner view of the Stripe store: mode, paid purchases, and webhook backup setup. */
+export async function renderAdminStore(container: HTMLElement) {
+    const status = await apiRequest<StoreAdminStatus>("/admin/store");
+    const summary = document.createElement("dl");
+    summary.className = "store-admin-summary";
+    const row = (label: string, value: string) => {
+        const term = document.createElement("dt"); term.textContent = label;
+        const detail = document.createElement("dd"); detail.textContent = value;
+        summary.append(term, detail);
+    };
+    row("Stripe", status.enabled ? "Connected" : "Not connected");
+    row("Mode", status.mode === "live" ? "LIVE: real payments" : "TEST: no real money");
+    row("Paid purchases", String(status.paidPurchases));
+    row("Webhook backup", status.webhook.configured
+        ? `On${status.webhook.source === "environment" ? " (from Vercel setting)" : ""}${status.webhook.url ? `: ${status.webhook.url}` : ""}`
+        : "Off");
+    const explain = document.createElement("p");
+    explain.className = "menu-copy";
+    explain.textContent = "The webhook backup lets Stripe tell the game about a payment even if the player closes the tab before returning. Setting it up creates the webhook in Stripe and stores its secret on the server. The secret is never shown.";
+    const message = document.createElement("p");
+    message.className = "tester-error";
+    message.setAttribute("role", "status");
+    const setup = document.createElement("button");
+    setup.type = "button";
+    setup.className = "menu-button";
+    setup.textContent = status.webhook.configured && status.webhook.source !== "environment" ? "Redo webhook setup" : "Set up webhook backup";
+    setup.disabled = !status.enabled || status.webhook.source === "environment";
+    setup.addEventListener("click", async () => {
+        setup.disabled = true;
+        message.textContent = "Creating the webhook in Stripe...";
+        try {
+            const result = await apiRequest<{ webhook: { url: string } }>("/admin/store/webhook", { method: "POST", body: "{}" });
+            await renderAdminStore(container);
+            const done = container.querySelector<HTMLElement>(".tester-error");
+            if (done) done.textContent = `Webhook backup is on: ${result.webhook.url}`;
+        } catch (error) {
+            message.textContent = error instanceof Error ? error.message : "Could not set up the webhook.";
+            setup.disabled = false;
+        }
+    });
+    container.replaceChildren(summary, explain, setup, message);
+}

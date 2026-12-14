@@ -1982,3 +1982,6 @@ body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radi
 .store-note { color: #99b3a6; font-size: .7rem; }
 .supporter-badge strong { color: #f58bff; }
 .store-note a { color: #6ecbff; }
+.store-admin-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; font: .75rem 'DM Mono', monospace; }
+.store-admin-summary dt { color: #99b3a6; }
+.store-admin-summary dd { margin: 0; color: #f3f5e9; overflow-wrap: anywhere; }

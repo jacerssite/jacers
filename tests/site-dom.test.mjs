@@ -2179,3 +2179,31 @@ test("returning from Stripe confirms the purchase and adds the items to the acco
     dom.window.close();
   }
 });
+
+test("owners turn on the Stripe webhook backup from the Control Center", async () => {
+  const user = { username: "Owner_1", role: "owner", appearOffline: false };
+  let configured = false;
+  let setupCalls = 0;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/admin/users": { users: [] },
+    "/api/admin/store": () => ({ enabled: true, mode: "test", paidPurchases: 2, webhook: configured ? { configured: true, source: "control-center", url: "https://www.jacers.site/api/store/webhook" } : { configured: false } }),
+    "POST /api/admin/store/webhook": () => { setupCalls++; configured = true; return { webhook: { configured: true, source: "control-center", url: "https://www.jacers.site/api/store/webhook" } }; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('[data-section="store"]'), "Asteroid store section is missing");
+    clickButton(document, "Asteroid store");
+    await waitFor(() => document.querySelector(".store-admin-summary"), "Store status did not load");
+    assert.match(document.querySelector(".store-admin-summary").textContent, /TEST: no real money/);
+    assert.match(document.querySelector(".store-admin-summary").textContent, /Webhook backupOff/);
+    clickButton(document, "Set up webhook backup");
+    await waitFor(() => setupCalls === 1 && document.querySelector(".store-admin-summary")?.textContent.includes("On: https://www.jacers.site/api/store/webhook"), "Webhook status did not update");
+    assert.ok([...document.querySelectorAll("button")].some((button) => button.textContent === "Redo webhook setup"));
+  } finally {
+    dom.window.close();
+  }
+});

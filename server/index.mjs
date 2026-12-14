@@ -5386,10 +5386,77 @@ app.post("/api/store/confirm", requireSameOrigin, storeCheckoutLimiter, requireU
   }
 });
 
+function stripeMode() {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  return key.startsWith("sk_live_") || key.startsWith("rk_live_") ? "live" : "test";
+}
+
+// The signing secret comes from STRIPE_WEBHOOK_SECRET when it is set, or
+// from the endpoint the owner created with the Control Center button. The
+// stored copy lives in its own collection and is never sent to any client.
+async function getStripeWebhookSecret(db) {
+  const fromEnv = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  if (fromEnv) return { secret: fromEnv, source: "environment" };
+  const stored = await db.collection("store_config").findOne({ _id: `webhook-${stripeMode()}` });
+  return typeof stored?.secret === "string" && stored.secret ? { secret: stored.secret, source: "control-center", url: stored.url } : null;
+}
+
+const STORE_WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
+
+app.get("/api/admin/store", requireOwner, async (_req, res, next) => {
+  try {
+    noStore(res);
+    const db = await getDatabase();
+    const webhook = await getStripeWebhookSecret(db);
+    const purchases = db.collection("store_purchases");
+    res.json({
+      enabled: Boolean(getStripe()),
+      mode: stripeMode(),
+      webhook: webhook ? { configured: true, source: webhook.source, url: webhook.url ?? null } : { configured: false },
+      paidPurchases: await purchases.countDocuments({ status: "paid" }),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/store/webhook", requireSameOrigin, requireOwner, async (req, res, next) => {
+  try {
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: "Stripe is not connected to this project." });
+    const db = await getDatabase();
+    const url = `${req.get("origin")}/api/store/webhook`;
+    if (!url.startsWith("https://")) return res.status(400).json({ error: "Set up the webhook from the live https site." });
+    // Remove endpoints this button made before, so Stripe never keeps an
+    // endpoint whose secret we no longer have.
+    const existing = await stripe.webhookEndpoints.list({ limit: 100 });
+    for (const endpoint of existing.data ?? []) {
+      if (endpoint.metadata?.jacer === "store-webhook") await stripe.webhookEndpoints.del(endpoint.id);
+    }
+    const endpoint = await stripe.webhookEndpoints.create({
+      url,
+      enabled_events: STORE_WEBHOOK_EVENTS,
+      description: "Jacer store: grant paid purchases",
+      metadata: { jacer: "store-webhook" },
+    });
+    if (typeof endpoint.secret !== "string" || !endpoint.secret) throw new Error("Stripe did not return a webhook signing secret.");
+    await db.collection("store_config").updateOne(
+      { _id: `webhook-${stripeMode()}` },
+      { $set: { endpointId: endpoint.id, url, secret: endpoint.secret, updatedAt: new Date(), updatedBy: req.user.id } },
+      { upsert: true },
+    );
+    await recordSecurityEvent(db, { type: "store-webhook-configured", userId: req.user.id, role: req.user.role, mode: stripeMode() });
+    res.json({ webhook: { configured: true, source: "control-center", url } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 async function handleStripeWebhook(req, res, next) {
   try {
     const stripe = getStripe();
-    const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    const db = stripe ? await getDatabase() : null;
+    const secret = db ? (await getStripeWebhookSecret(db))?.secret : null;
     if (!stripe || !secret) return res.status(503).json({ error: "Webhooks are not configured." });
     let event;
     try {
@@ -5397,8 +5464,7 @@ async function handleStripeWebhook(req, res, next) {
     } catch {
       return res.status(400).json({ error: "Invalid signature." });
     }
-    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-      const db = await getDatabase();
+    if (STORE_WEBHOOK_EVENTS.includes(event.type)) {
       await fulfillCheckoutSession(db, event.data.object.id);
     }
     res.json({ received: true });
