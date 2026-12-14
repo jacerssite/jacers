@@ -172,7 +172,28 @@ test("owners set up the Stripe webhook from the Control Center without ever seei
     assert.deepEqual(deleted, ["we_1"]);
     await call("store/webhook", { method: "POST", body: event, headers: { "stripe-signature": "valid-signature" } });
     assert.equal(signedWith.at(-1), "whsec_generated_2");
+
+    // The Vercel integration keeps STRIPE_SECRET_KEY on the sandbox, so the
+    // live key is added by hand as STRIPE_LIVE_SECRET_KEY and wins. A test
+    // STRIPE_WEBHOOK_SECRET must not be used to check live webhooks.
+    process.env.STRIPE_WEBHOOK_SECRET = "whsec_sandbox_env_secret";
+    process.env.STRIPE_LIVE_SECRET_KEY = "sk_live_fake_for_unit_tests";
+    setStripeClientForTests(fakeStripe);
+    const live = await call("admin/store", { cookie: owner.cookie });
+    assert.equal(live.body.mode, "live");
+    assert.equal(live.body.webhook.configured, false, "Live mode needs its own webhook");
+    assert.equal((await call("store/products")).body.enabled, true, "The store opens for players with the live key");
+    assert.equal((await call("store/webhook", { method: "POST", body: event, headers: { "stripe-signature": "valid-signature" } })).status, 503);
+    await call("admin/store/webhook", { method: "POST", cookie: owner.cookie, body: {} });
+    await call("store/webhook", { method: "POST", body: event, headers: { "stripe-signature": "valid-signature" } });
+    assert.equal(signedWith.at(-1), "whsec_generated_3", "Live webhooks are checked with the live secret");
+    process.env.STRIPE_LIVE_WEBHOOK_SECRET = "whsec_live_env_secret";
+    await call("store/webhook", { method: "POST", body: event, headers: { "stripe-signature": "valid-signature" } });
+    assert.equal(signedWith.at(-1), "whsec_live_env_secret");
   } finally {
+    delete process.env.STRIPE_LIVE_SECRET_KEY;
+    delete process.env.STRIPE_LIVE_WEBHOOK_SECRET;
+    delete process.env.STRIPE_WEBHOOK_SECRET;
     if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     MongoClient.prototype.connect = originalConnect;
     MongoClient.prototype.db = originalDb;
