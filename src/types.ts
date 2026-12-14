@@ -28,6 +28,9 @@ export type LevelMakerDraft = {
     length?: number;
     customId?: string;
     sourceLevelIndex?: number;
+    communityId?: string;
+    theme?: CommunityLevelTheme;
+    clearedSignature?: string;
 };
 export type UnflippedRouteSnapshot = {
     asteroids: Asteroid[];
@@ -40,7 +43,8 @@ export type UnflippedRouteSnapshot = {
     boss: Boss | null;
     playerX: number;
 };
-export type Level = { name: string; briefing: string; length: number; asteroids: number[]; walls: number[]; blocks?: number[]; enemies: number[]; spikes: number[]; gravity: number[]; portals?: number[]; secretPortals?: SecretPortal[]; flip?: number[]; flippedRoute?: FlippedRoute; powerups?: { index: number; kind: PowerupKind }[]; key?: number; secretKey?: SecretKeyPlacement; secretId?: string; specialAsteroids?: number[]; miniBosses?: number[]; boss?: boolean; bossIndex?: number; secret?: boolean; prestige?: boolean; prestigeRequirement?: number; type?: "normal" | "secret" | "prestige"; customId?: string; localOnly?: boolean; holiday?: "christmas" };
+export type Level = { name: string; briefing: string; length: number; asteroids: number[]; walls: number[]; blocks?: number[]; enemies: number[]; spikes: number[]; gravity: number[]; portals?: number[]; secretPortals?: SecretPortal[]; flip?: number[]; flippedRoute?: FlippedRoute; powerups?: { index: number; kind: PowerupKind }[]; key?: number; secretKey?: SecretKeyPlacement; secretId?: string; specialAsteroids?: number[]; miniBosses?: number[]; boss?: boolean; bossIndex?: number; secret?: boolean; prestige?: boolean; prestigeRequirement?: number; type?: "normal" | "secret" | "prestige"; customId?: string; localOnly?: boolean; holiday?: "christmas"; theme?: CommunityLevelTheme };
+export type CommunityLevelTheme = "deep-space" | "nebula" | "solar" | "frost" | "void";
 export type ControlAction = "left" | "right" | "jump" | "down" | "shoot" | "restart" | "back" | "confirm" | "switchPlanet" | "useShield" | "useBoost" | "useRapid" | "useCannon";
 export type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary";
 export type CosmeticGroup = "skin" | "trail" | "avatar" | "color";

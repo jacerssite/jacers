@@ -1978,6 +1978,118 @@ test("staff accounts do not get the self-delete option", async () => {
   }
 });
 
+const communityLevelEntry = (overrides = {}) => ({
+  id: "c0ffee0000000000000000aa",
+  authorName: "Builder_Pilot",
+  level: { name: "Comet Alley", briefing: "Hop the comet walls.", length: 30, asteroids: [], walls: [5, 10, 15], enemies: [8], spikes: [12], gravity: [], theme: "nebula" },
+  status: "approved",
+  plays: 3,
+  likes: 1,
+  likedByMe: false,
+  reviewNote: "",
+  updatedAt: "2026-12-11T00:00:00.000Z",
+  ...overrides,
+});
+
+test("players browse approved community levels and play them without account rewards", async () => {
+  const requests = [];
+  const { dom, document } = await createPage({
+    "/api/community-levels": ({ init }) => { requests.push(`${init.method ?? "GET"} community-levels`); return { levels: [communityLevelEntry()] }; },
+    "POST /api/community-levels/c0ffee0000000000000000aa/play": () => { requests.push("play"); return { ok: true }; },
+    "POST /api/rewards/asteroid": () => { requests.push("reward"); return { status: 500, json: { error: "should not be called" } }; },
+  });
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    clickButton(document, "Community levels");
+    await waitFor(() => document.querySelector(".community-level-card"), "Community levels did not load");
+    const card = document.querySelector(".community-level-card");
+    assert.match(card.textContent, /Comet Alley/);
+    assert.match(card.textContent, /by Builder_Pilot/);
+    assert.match(card.textContent, /3 plays/);
+    assert.equal(document.querySelectorAll(".community-route-preview i").length, 30);
+    assert.equal([...document.querySelectorAll("button")].find((button) => button.textContent === "Log in to build levels").disabled, true, "Guests cannot build");
+    document.querySelector('[aria-label="Play Comet Alley"]').click();
+    await waitFor(() => document.querySelector("#game-world"), "Community level did not start");
+    assert.equal(document.body.dataset.levelTheme, "nebula");
+    await waitFor(() => requests.includes("play"), "Play was not counted");
+    assert.equal(requests.includes("reward"), false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("players build a community level with templates and save it as a draft", async () => {
+  const user = { username: "Builder_Pilot", role: "player", appearOffline: false, humanVerified: true };
+  let saved;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/community-levels/mine": { levels: [], limit: 15 },
+    "POST /api/community-levels": ({ init }) => {
+      saved = JSON.parse(init.body).level;
+      return { status: 201, json: { level: communityLevelEntry({ status: "draft", level: saved }) } };
+    },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Builder_Pilot"]'), "Session was not restored");
+    clickButton(document, "Community levels");
+    clickButton(document, "My levels");
+    await waitFor(() => document.body.textContent.includes("You have not built a level yet."), "My levels did not load");
+    clickButton(document, "Build a new level");
+    await waitFor(() => document.querySelector(".community-maker"), "Community maker did not open");
+    for (const tile of ["asteroid", "special", "portal"]) assert.equal(document.querySelector(`button[data-tile="${tile}"]`), null, `${tile} must not be offered to players`);
+    const submit = [...document.querySelectorAll("button")].find((button) => button.textContent === "Submit for review");
+    assert.equal(submit.disabled, true, "Submitting needs a name, obstacles, and a cleared playtest");
+    clickButton(document, "Warm-up run");
+    assert.match(document.querySelector(".maker-stats").textContent, /\d+ platforms/);
+    const name = document.querySelector('[aria-label="Level name"]');
+    name.value = "Comet Alley";
+    name.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    assert.match(document.querySelector(".maker-checklist").textContent, /✓ Give it a name/);
+    assert.match(document.querySelector(".maker-checklist").textContent, /○ Clear it yourself in a playtest/);
+    assert.equal(submit.disabled, true);
+    const theme = document.querySelector('[aria-label="Level theme"]');
+    theme.value = "frost";
+    theme.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    clickButton(document, "Save draft");
+    await waitFor(() => saved, "Draft was not saved");
+    assert.equal(saved.name, "Comet Alley");
+    assert.equal(saved.theme, "frost");
+    assert.deepEqual(saved.asteroids, []);
+    assert.ok(saved.walls.length >= 3, JSON.stringify(saved));
+    await waitFor(() => document.body.textContent.includes("Draft saved."), "Save confirmation was not shown");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("level makers approve community levels from the Level reviews queue", async () => {
+  const user = { username: "Route_Maker", role: "level-maker", appearOffline: false };
+  let review;
+  const { dom, document } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/admin/community-levels": { levels: [communityLevelEntry({ status: "pending", plays: 0, likes: 0 })] },
+    "POST /api/admin/community-levels/c0ffee0000000000000000aa/review": ({ init }) => { review = JSON.parse(init.body); return { json: { ok: true, status: "approved" } }; },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Route_Maker"]'), "Session was not restored");
+    clickButton(document, "Flight settings");
+    clickButton(document, "Open");
+    await waitFor(() => document.querySelector('[data-section="level-reviews"]'), "Level reviews section is missing");
+    clickButton(document, "Level reviews");
+    await waitFor(() => document.querySelector('[aria-label="Approve Comet Alley"]'), `Pending level did not load: ${document.querySelector(".community-review-panel")?.outerHTML.slice(0, 400)}`);
+    document.querySelector('[aria-label="Approve Comet Alley"]').click();
+    await waitFor(() => document.querySelector(".action-dialog-confirm"), "Approve dialog did not open");
+    document.querySelector(".action-dialog-confirm").click();
+    await waitFor(() => review, "Review was not sent");
+    assert.equal(review.decision, "approve");
+    await waitFor(() => document.body.textContent.includes("No levels are waiting for review."), `Queue did not empty: ${document.querySelector(".community-review-panel").textContent.slice(0, 300)}`);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("sign-up shows the human check as a picture with a New picture button and reloads it after a failed attempt", async () => {
   let challengeLoads = 0;
   let registerAttempts = 0;

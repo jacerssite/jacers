@@ -33,6 +33,7 @@ import {
   validateProfileTitles,
   validateUpdateLog,
   validateWorkshopLevel,
+  validateCommunityLevel,
   validateBuiltinLevelOverrides,
   validatePortalAssignments,
   validateHolidayEventSettings,
@@ -279,6 +280,20 @@ const chatMessageLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: { error: "You are sending messages too quickly. Wait a moment." },
+});
+const communityLevelWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "You are saving levels too quickly. Wait a few minutes." },
+});
+const communityLevelPlayLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Slow down a little." },
 });
 const chatUploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -3654,6 +3669,8 @@ async function deleteAccountData(db, userId, user) {
     db.collection("chat_audit").deleteMany({ $or: [{ actorId: userId }, { targetUserId: userId }] }),
     db.collection("account_recovery_attempts").deleteOne({ _id: user.usernameNormalized }),
     db.collection("security_events").deleteMany({ $or: [{ userId }, { targetUserId: userId }] }),
+    db.collection("community_levels").deleteMany({ authorId: userId }),
+    db.collection("community_levels").updateMany({ likedBy: userId }, { $pull: { likedBy: userId } }),
     ...(messageIds.length ? [db.collection("chat_messages").deleteMany({ _id: { $in: messageIds } })] : []),
     db.collection("users").deleteOne({ _id: userId, role: { $ne: "owner" } }),
   ]);
@@ -4224,6 +4241,243 @@ app.delete("/api/levels/:id", requireSameOrigin, requirePermission("levels:works
     const result = await db.collection("workshop_levels").deleteOne({ _id: new ObjectId(req.params.id) });
     if (!result.deletedCount) return res.status(404).json({ error: "Workshop level not found." });
     res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+const COMMUNITY_LEVEL_LIMIT_PER_PLAYER = 15;
+const COMMUNITY_PENDING_LIMIT_PER_PLAYER = 3;
+const COMMUNITY_LEVEL_STATUSES = ["draft", "pending", "approved", "rejected"];
+
+function publicCommunityLevel(document, viewerId = null) {
+  const likedBy = Array.isArray(document.likedBy) ? document.likedBy : [];
+  return {
+    id: document._id.toHexString(),
+    authorName: typeof document.authorName === "string" ? document.authorName : "Pilot",
+    level: document.data,
+    status: document.status,
+    plays: Number.isSafeInteger(document.plays) ? document.plays : 0,
+    likes: likedBy.length,
+    likedByMe: viewerId ? likedBy.some((id) => String(id) === String(viewerId)) : false,
+    reviewNote: typeof document.reviewNote === "string" ? document.reviewNote : "",
+    updatedAt: (document.updatedAt ?? document.createdAt ?? new Date()).toISOString(),
+  };
+}
+
+// Names and briefings are shown to every player, so they get the same word
+// filter as chat. A level with a blocked word is refused, not masked.
+async function checkCommunityLevelText(db, level) {
+  const terms = await getChatFilterTerms(db);
+  for (const text of [level.name, level.briefing]) {
+    if (moderateChatText(text, terms) !== text) return false;
+  }
+  return true;
+}
+
+async function readCommunityLevelInput(req, res, db) {
+  const level = validateCommunityLevel(req.body?.level);
+  if (!level) {
+    res.status(400).json({ error: "This level is invalid. Give it a plain-text name and briefing and place at least 3 obstacles or enemies." });
+    return null;
+  }
+  if (!(await checkCommunityLevelText(db, level))) {
+    res.status(400).json({ error: "Pick a level name and briefing without blocked words." });
+    return null;
+  }
+  return level;
+}
+
+function requireCommunityAuthor(req, res) {
+  if (req.user.chatMuted) {
+    res.status(403).json({ error: "Sharing levels is unavailable for this account." });
+    return false;
+  }
+  if (!req.user.humanVerified) {
+    res.status(403).json({ error: "Complete the human check in your account before sharing levels." });
+    return false;
+  }
+  return true;
+}
+
+async function getOptionalUserId(req) {
+  try {
+    return (await getAuthenticatedUser(req))?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+app.get("/api/community-levels", async (req, res, next) => {
+  try {
+    const db = await getDatabase();
+    const sort = req.query.sort === "popular" ? { plays: -1, approvedAt: -1 } : { approvedAt: -1 };
+    const documents = await db.collection("community_levels").find({ status: "approved" }).sort(sort).limit(100).toArray();
+    const viewerId = await getOptionalUserId(req);
+    res.json({ levels: documents.map((document) => publicCommunityLevel(document, viewerId)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/community-levels/mine", requireUser, async (req, res, next) => {
+  try {
+    noStore(res);
+    const db = await getDatabase();
+    const documents = await db.collection("community_levels").find({ authorId: req.user.id }).sort({ updatedAt: -1 }).limit(COMMUNITY_LEVEL_LIMIT_PER_PLAYER).toArray();
+    res.json({ levels: documents.map((document) => publicCommunityLevel(document, req.user.id)), limit: COMMUNITY_LEVEL_LIMIT_PER_PLAYER });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/community-levels", requireSameOrigin, communityLevelWriteLimiter, requireUser, async (req, res, next) => {
+  try {
+    if (!requireCommunityAuthor(req, res)) return;
+    const db = await getDatabase();
+    const level = await readCommunityLevelInput(req, res, db);
+    if (!level) return;
+    const collection = db.collection("community_levels");
+    if (await collection.countDocuments({ authorId: req.user.id }) >= COMMUNITY_LEVEL_LIMIT_PER_PLAYER) {
+      return res.status(409).json({ error: `You can keep up to ${COMMUNITY_LEVEL_LIMIT_PER_PLAYER} levels. Delete one to make room.` });
+    }
+    const now = new Date();
+    const document = { authorId: req.user.id, authorName: req.user.username, data: level, status: "draft", plays: 0, likedBy: [], createdAt: now, updatedAt: now };
+    const result = await collection.insertOne(document);
+    res.status(201).json({ level: publicCommunityLevel({ ...document, _id: result.insertedId }, req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put("/api/community-levels/:id", requireSameOrigin, communityLevelWriteLimiter, requireUser, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    if (!requireCommunityAuthor(req, res)) return;
+    const db = await getDatabase();
+    const level = await readCommunityLevelInput(req, res, db);
+    if (!level) return;
+    const collection = db.collection("community_levels");
+    const _id = new ObjectId(req.params.id);
+    const existing = await collection.findOne({ _id, authorId: req.user.id });
+    if (!existing) return res.status(404).json({ error: "Level not found." });
+    if (existing.status === "pending") return res.status(409).json({ error: "This level is waiting for review. Withdraw it before editing." });
+    // Any edit takes an approved level back to a draft, so changed content is
+    // always reviewed again before other players can see it.
+    const update = { data: level, status: "draft", reviewNote: "", updatedAt: new Date() };
+    await collection.updateOne({ _id, authorId: req.user.id }, { $set: update, $unset: { approvedAt: "" } });
+    res.json({ level: publicCommunityLevel({ ...existing, ...update }, req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/community-levels/:id/submit", requireSameOrigin, communityLevelWriteLimiter, requireUser, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    if (!requireCommunityAuthor(req, res)) return;
+    const db = await getDatabase();
+    const collection = db.collection("community_levels");
+    const _id = new ObjectId(req.params.id);
+    const existing = await collection.findOne({ _id, authorId: req.user.id });
+    if (!existing) return res.status(404).json({ error: "Level not found." });
+    if (!["draft", "rejected"].includes(existing.status)) return res.status(409).json({ error: existing.status === "pending" ? "This level is already waiting for review." : "This level is already published." });
+    if (await collection.countDocuments({ authorId: req.user.id, status: "pending" }) >= COMMUNITY_PENDING_LIMIT_PER_PLAYER) {
+      return res.status(409).json({ error: `You can have ${COMMUNITY_PENDING_LIMIT_PER_PLAYER} levels waiting for review at once.` });
+    }
+    const now = new Date();
+    await collection.updateOne({ _id, authorId: req.user.id, status: existing.status }, { $set: { status: "pending", submittedAt: now, updatedAt: now, reviewNote: "" } });
+    res.json({ level: publicCommunityLevel({ ...existing, status: "pending", reviewNote: "", updatedAt: now }, req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/community-levels/:id/withdraw", requireSameOrigin, communityLevelWriteLimiter, requireUser, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    const db = await getDatabase();
+    const collection = db.collection("community_levels");
+    const _id = new ObjectId(req.params.id);
+    const result = await collection.updateOne({ _id, authorId: req.user.id, status: { $in: ["pending", "approved"] } }, { $set: { status: "draft", updatedAt: new Date() }, $unset: { approvedAt: "" } });
+    if (!result.matchedCount) return res.status(404).json({ error: "Level not found." });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/community-levels/:id", requireSameOrigin, requireUser, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    const db = await getDatabase();
+    const _id = new ObjectId(req.params.id);
+    const isReviewer = hasRolePermission(req.user.role, "levels:review");
+    const result = await db.collection("community_levels").deleteOne(isReviewer ? { _id } : { _id, authorId: req.user.id });
+    if (!result.deletedCount) return res.status(404).json({ error: "Level not found." });
+    if (isReviewer) await recordSecurityEvent(db, { type: "community-level-deleted", userId: req.user.id, role: req.user.role, levelId: req.params.id });
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/community-levels/:id/play", requireSameOrigin, communityLevelPlayLimiter, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    const db = await getDatabase();
+    await db.collection("community_levels").updateOne({ _id: new ObjectId(req.params.id), status: "approved" }, { $inc: { plays: 1 } });
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/community-levels/:id/like", requireSameOrigin, communityLevelPlayLimiter, requireUser, async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    const liked = req.body?.liked !== false;
+    const db = await getDatabase();
+    const collection = db.collection("community_levels");
+    const _id = new ObjectId(req.params.id);
+    const result = await collection.updateOne({ _id, status: "approved" }, liked ? { $addToSet: { likedBy: req.user.id } } : { $pull: { likedBy: req.user.id } });
+    if (!result.matchedCount) return res.status(404).json({ error: "Level not found." });
+    const document = await collection.findOne({ _id });
+    res.json({ level: publicCommunityLevel(document, req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/community-levels", requirePermission("levels:review"), async (req, res, next) => {
+  try {
+    noStore(res);
+    const status = COMMUNITY_LEVEL_STATUSES.includes(req.query.status) ? req.query.status : "pending";
+    const db = await getDatabase();
+    const documents = await db.collection("community_levels").find({ status }).sort({ submittedAt: 1, updatedAt: 1 }).limit(100).toArray();
+    res.json({ levels: documents.map((document) => publicCommunityLevel(document)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/admin/community-levels/:id/review", requireSameOrigin, requirePermission("levels:review"), async (req, res, next) => {
+  try {
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid level." });
+    const decision = req.body?.decision;
+    if (!["approve", "reject"].includes(decision)) return res.status(400).json({ error: "Choose approve or reject." });
+    const note = typeof req.body?.note === "string" ? req.body.note.trim().slice(0, 240) : "";
+    if (/[<>]/.test(note)) return res.status(400).json({ error: "Review notes must use plain text." });
+    if (decision === "reject" && !note) return res.status(400).json({ error: "Tell the player why the level was not approved." });
+    const db = await getDatabase();
+    const now = new Date();
+    const update = decision === "approve"
+      ? { status: "approved", approvedAt: now, reviewedAt: now, reviewedBy: req.user.id, reviewNote: note, updatedAt: now }
+      : { status: "rejected", reviewedAt: now, reviewedBy: req.user.id, reviewNote: note, updatedAt: now };
+    const result = await db.collection("community_levels").updateOne({ _id: new ObjectId(req.params.id), status: "pending" }, { $set: update });
+    if (!result.matchedCount) return res.status(404).json({ error: "That level is no longer waiting for review." });
+    await recordSecurityEvent(db, { type: `community-level-${decision === "approve" ? "approved" : "rejected"}`, userId: req.user.id, role: req.user.role, levelId: req.params.id });
+    res.json({ ok: true, status: update.status });
   } catch (error) {
     next(error);
   }
