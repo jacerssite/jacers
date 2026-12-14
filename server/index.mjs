@@ -11,6 +11,8 @@ import { GridFSBucket, MongoClient, MongoNetworkError, MongoServerSelectionError
 import { attachDatabasePool } from "@vercel/functions";
 import { put } from "@vercel/blob";
 import argon2 from "argon2";
+import Stripe from "stripe";
+import { STORE_CURRENCY, applyStoreReward, getStoreProduct, publicStoreProducts } from "./store.mjs";
 import { getMongoDatabaseConfigurationError, getMongoDatabaseConnectionString } from "./database-config.mjs";
 import { dropLegacyRecoveryIndex } from "./database-setup.mjs";
 import { getSuspiciousPlayerMutation, hasCurrencyConflict, hasProgressConflict, initializePlayerProgress, sanitizeInitialPlayerProgress } from "./player-progress.mjs";
@@ -191,6 +193,9 @@ app.use(helmet({
   },
   crossOriginResourcePolicy: { policy: "same-site" },
 }));
+// Stripe signs the exact raw bytes it sends, so the webhook must read the body
+// before the JSON parser runs.
+app.post("/api/store/webhook", express.raw({ type: "application/json", limit: "1mb" }), (req, res, next) => handleStripeWebhook(req, res, next));
 app.use(express.json({ limit: "256kb", strict: true }));
 
 const authLimiter = rateLimit({
@@ -5234,6 +5239,173 @@ app.post("/api/codes/redeem", requireSameOrigin, codeRedemptionLimiter, requireU
     next(error);
   }
 });
+
+// ---- In-game store (Stripe Checkout) ----
+let stripeClient = null;
+let stripeClientKey = "";
+function getStripe() {
+  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  if (!key) return null;
+  if (!stripeClient || stripeClientKey !== key) {
+    stripeClient = new Stripe(key);
+    stripeClientKey = key;
+  }
+  return stripeClient;
+}
+/** Lets tests swap in a fake Stripe client. */
+export function setStripeClientForTests(client) {
+  stripeClient = client;
+  stripeClientKey = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+}
+
+const storeCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many checkout attempts. Wait a few minutes." },
+});
+
+async function readStoredProgress(db, userId) {
+  const record = await db.collection("player_progress").findOne({ _id: userId });
+  return validatePlayerProgress(record?.data ?? {}) ?? {};
+}
+
+app.get("/api/store/products", async (req, res, next) => {
+  try {
+    noStore(res);
+    let progress = {};
+    const user = await getAuthenticatedUser(req).catch(() => null);
+    if (user) progress = await readStoredProgress(await getDatabase(), user.id);
+    const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+    res.json({ products: publicStoreProducts(progress), enabled: Boolean(key), testMode: key.startsWith("sk_test_") || key.startsWith("rk_test_") });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/store/checkout", requireSameOrigin, storeCheckoutLimiter, requireUser, async (req, res, next) => {
+  try {
+    const product = getStoreProduct(req.body?.productId);
+    if (!product) return res.status(400).json({ error: "That item is not in the store." });
+    const stripe = getStripe();
+    if (!stripe) return res.status(503).json({ error: "The store is not open yet." });
+    const db = await getDatabase();
+    if (product.oncePerAccount) {
+      const progress = await readStoredProgress(db, req.user.id);
+      const owned = progress["orbit-supporter"] === "1"
+        || await db.collection("store_purchases").findOne({ userId: req.user.id, productId: product.id, status: "paid" });
+      if (owned) return res.status(409).json({ error: "You already own the Supporter Pack. Thank you!" });
+    }
+    const origin = req.get("origin");
+    const checkout = await stripe.checkout.sessions.create({
+      mode: "payment",
+      line_items: [{
+        quantity: 1,
+        price_data: {
+          currency: STORE_CURRENCY,
+          unit_amount: product.priceCents,
+          product_data: { name: `Jacer: ${product.name}`, description: product.description },
+        },
+      }],
+      client_reference_id: String(req.user.id),
+      metadata: { userId: String(req.user.id), productId: product.id },
+      payment_intent_data: { metadata: { userId: String(req.user.id), productId: product.id } },
+      success_url: `${origin}/?store=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/?store=cancelled`,
+    });
+    await db.collection("store_purchases").insertOne({
+      _id: checkout.id,
+      userId: req.user.id,
+      productId: product.id,
+      amountCents: product.priceCents,
+      currency: STORE_CURRENCY,
+      status: "pending",
+      createdAt: new Date(),
+    });
+    res.json({ url: checkout.url });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Grants a paid Checkout Session exactly once. Called from the success page
+// and from the signed webhook; whichever arrives first does the work.
+async function fulfillCheckoutSession(db, sessionId) {
+  const stripe = getStripe();
+  if (!stripe) return { status: "unavailable" };
+  const purchases = db.collection("store_purchases");
+  const purchase = await purchases.findOne({ _id: sessionId });
+  if (!purchase) return { status: "unknown" };
+  if (purchase.status === "paid") return { status: "already-fulfilled", productId: purchase.productId };
+  const checkout = await stripe.checkout.sessions.retrieve(sessionId);
+  if (checkout.payment_status !== "paid") return { status: "unpaid" };
+  const product = getStoreProduct(purchase.productId);
+  if (!product
+    || checkout.metadata?.userId !== String(purchase.userId)
+    || checkout.metadata?.productId !== product.id
+    || checkout.amount_total !== product.priceCents
+    || checkout.currency !== STORE_CURRENCY) {
+    await recordSecurityEvent(db, { type: "store-purchase-mismatch", userId: purchase.userId, sessionId });
+    return { status: "mismatch" };
+  }
+  const session = mongoClient.startSession();
+  try {
+    return await session.withTransaction(async () => {
+      const claimed = await purchases.updateOne({ _id: sessionId, status: "pending" }, { $set: { status: "paid", paidAt: new Date(), paymentIntent: typeof checkout.payment_intent === "string" ? checkout.payment_intent : null } }, { session });
+      if (!claimed.matchedCount) return { status: "already-fulfilled", productId: product.id };
+      const collection = db.collection("player_progress");
+      const record = await collection.findOne({ _id: purchase.userId }, { session });
+      const progress = validatePlayerProgress(record?.data ?? {});
+      if (!progress) throw new Error("Saved player progress is invalid.");
+      const written = await writePlayerProgress(collection, purchase.userId, applyStoreReward(progress, product), null, true, session);
+      if (!written.progress) throw new Error("Player progress changed while granting a purchase.");
+      return { status: "fulfilled", productId: product.id, progress: written.progress };
+    });
+  } finally {
+    await session.endSession();
+  }
+}
+
+app.post("/api/store/confirm", requireSameOrigin, storeCheckoutLimiter, requireUser, async (req, res, next) => {
+  try {
+    noStore(res);
+    const sessionId = typeof req.body?.sessionId === "string" && /^cs_[A-Za-z0-9_]{10,250}$/.test(req.body.sessionId) ? req.body.sessionId : "";
+    if (!sessionId) return res.status(400).json({ error: "That purchase could not be found." });
+    const db = await getDatabase();
+    const purchase = await db.collection("store_purchases").findOne({ _id: sessionId, userId: req.user.id });
+    if (!purchase) return res.status(404).json({ error: "That purchase could not be found." });
+    const result = await fulfillCheckoutSession(db, sessionId);
+    if (result.status === "fulfilled" || result.status === "already-fulfilled") {
+      return res.json({ status: "paid", productId: result.productId, progress: result.progress ?? await readStoredProgress(db, req.user.id) });
+    }
+    if (result.status === "unpaid") return res.status(202).json({ status: "pending" });
+    return res.status(409).json({ error: "This purchase could not be completed. Contact the owner if you were charged." });
+  } catch (error) {
+    next(error);
+  }
+});
+
+async function handleStripeWebhook(req, res, next) {
+  try {
+    const stripe = getStripe();
+    const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+    if (!stripe || !secret) return res.status(503).json({ error: "Webhooks are not configured." });
+    let event;
+    try {
+      event = stripe.webhooks.constructEvent(req.body, req.get("stripe-signature") ?? "", secret);
+    } catch {
+      return res.status(400).json({ error: "Invalid signature." });
+    }
+    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+      const db = await getDatabase();
+      await fulfillCheckoutSession(db, event.data.object.id);
+    }
+    res.json({ received: true });
+  } catch (error) {
+    next(error);
+  }
+}
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "API route not found." }));
 app.use(express.static(path.join(dirname, "..", "dist"), { index: false, maxAge: process.env.NODE_ENV === "production" ? "1h" : 0 }));

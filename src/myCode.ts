@@ -1271,6 +1271,109 @@ async function restoreOnlineSession() {
     }
 }
 
+type StoreProduct = { id: string; name: string; description: string; priceCents: number; currency: string; oncePerAccount?: boolean; owned?: boolean };
+
+function formatStorePrice(product: StoreProduct) {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency: product.currency.toUpperCase() }).format(product.priceCents / 100);
+}
+
+// After Stripe Checkout sends the player back, ask the server to verify the
+// payment with Stripe and add the items. The webhook does the same, so the
+// purchase still arrives if the player closes the tab.
+async function completeStoreReturn() {
+    const params = new URLSearchParams(globalThis.location.search);
+    const result = params.get("store");
+    if (!result) return;
+    const sessionId = params.get("session_id") ?? "";
+    params.delete("store");
+    params.delete("session_id");
+    const query = params.toString();
+    globalThis.history.replaceState(null, "", `${globalThis.location.pathname}${query ? `?${query}` : ""}${globalThis.location.hash}`);
+    if (result === "cancelled") {
+        void showActionDialog({ title: "Checkout cancelled", description: "No payment was taken.", confirmLabel: "OK" });
+        return;
+    }
+    if (result !== "success" || !sessionId || !currentOnlineUser) return;
+    const identity = accountIdentity(currentOnlineUser);
+    for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+            const sent = getLocalAccountProgress();
+            const response = await apiRequest<{ status: "paid" | "pending"; progress?: Record<string, string> }>("/store/confirm", { method: "POST", body: JSON.stringify({ sessionId }) });
+            if (response.status === "paid" && response.progress) {
+                if (!currentOnlineUser || accountIdentity(currentOnlineUser) !== identity) return;
+                applySyncedProgress(sent, response.progress);
+                lastSyncedAccountProgress = serializeAccountProgress(response.progress);
+                rememberProgressSnapshot(identity, response.progress);
+                if (document.querySelector(".home-screen")) showMenu();
+                else if (document.querySelector(".shop-screen")) showShop();
+                void showActionDialog({ title: "Thank you!", description: "Your purchase was added to your account.", confirmLabel: "OK" });
+                return;
+            }
+        } catch (error) {
+            console.error("Could not confirm the store purchase:", error);
+            break;
+        }
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 2500));
+    }
+    void showActionDialog({ title: "Purchase still processing", description: "Stripe has not confirmed the payment yet. Your items will be added automatically once it does. Reload the game in a minute to see them.", confirmLabel: "OK" });
+}
+
+function createStoreSection() {
+    const section = document.createElement("section");
+    section.className = "store-section";
+    section.innerHTML = `<p class="setting-title">ASTEROID STORE</p>`;
+    const status = document.createElement("p");
+    status.className = "menu-copy store-status";
+    status.setAttribute("role", "status");
+    status.textContent = "Loading the store...";
+    const grid = document.createElement("div");
+    grid.className = "store-grid";
+    const note = document.createElement("small");
+    note.className = "store-note";
+    note.textContent = "Payments are handled by Stripe on its own secure page. Jacer never sees your card details. Ask a parent or guardian before buying.";
+    section.append(status, grid, note);
+    void (async () => {
+        try {
+            const catalog = await apiRequest<{ products: StoreProduct[]; enabled: boolean; testMode: boolean }>("/store/products");
+            if (!catalog.enabled) { status.textContent = "The store is not open yet."; return; }
+            status.textContent = catalog.testMode ? "TEST MODE: no real money is charged. Use Stripe's test card 4242 4242 4242 4242." : "";
+            grid.replaceChildren(...catalog.products.map((product) => {
+                const card = document.createElement("article");
+                card.className = `store-card${product.id === "supporter-pack" ? " supporter" : ""}`;
+                const name = document.createElement("b");
+                name.textContent = product.name;
+                const description = document.createElement("small");
+                description.textContent = product.description;
+                const price = document.createElement("span");
+                price.className = "store-price";
+                price.textContent = formatStorePrice(product);
+                const buy = createMenuButton(product.owned ? "Owned - thank you!" : `Buy for ${formatStorePrice(product)}`, async () => {
+                    if (!currentOnlineUser) { showAccount("Log in to buy from the store."); return; }
+                    buy.disabled = true;
+                    status.textContent = "Opening secure checkout...";
+                    try {
+                        await syncAccountProgress("save", true);
+                        const { url } = await apiRequest<{ url: string }>("/store/checkout", { method: "POST", body: JSON.stringify({ productId: product.id }) });
+                        if (!/^https:\/\/checkout\.stripe\.com\//.test(url)) throw new Error("Checkout returned an unexpected address.");
+                        globalThis.location.assign(url);
+                    } catch (error) {
+                        status.textContent = error instanceof Error ? error.message : "Could not open checkout.";
+                        buy.disabled = false;
+                    }
+                });
+                buy.setAttribute("aria-label", `Buy ${product.name} for ${formatStorePrice(product)}`);
+                buy.disabled = Boolean(product.owned);
+                if (!currentOnlineUser) buy.textContent = "Log in to buy";
+                card.append(name, price, description, buy);
+                return card;
+            }));
+        } catch (error) {
+            status.textContent = error instanceof Error ? error.message : "The store is unavailable right now.";
+        }
+    })();
+    return section;
+}
+
 async function refreshOnlineState(includeSession = true) {
     const tasks = [
         ...(includeSession ? [restoreOnlineSession()] : []),
@@ -1483,6 +1586,8 @@ export function startApp() {
                 }
                 if (pendingAccountProgressConflictIdentity) renderAccountProgressConflictNotice(pendingAccountProgressConflictIdentity);
             }
+            // Runs after the first home screen draw so its message stays visible.
+            void completeStoreReturn();
         });
     void refreshOnlineState(false)
         .catch((error: unknown) => { console.error("Could not load shared game settings:", error); });
@@ -2216,7 +2321,7 @@ function showMenu() {
     pressedKeys.clear();
         const menu = document.createElement("main");
         menu.className = "menu-screen home-screen";
-        menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span></div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
+        menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span>${localStorage.getItem("orbit-supporter") === "1" ? `<span class="supporter-badge"><strong>★</strong> supporter</span>` : ""}</div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
     const menuActions = document.createElement("nav"); menuActions.className = "menu-actions";
     menuActions.append(createMenuButton("Launch mission", showLevelMenu), createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Customization", showCustomization), createMenuButton("Power-up shop", showShop), createMenuButton("Flight settings", showSettings));
     const accountRail = document.createElement("aside");
@@ -4429,6 +4534,7 @@ function showShop() {
     menu.className = "menu-screen shop-screen";
     menu.innerHTML = `<p class="eyebrow">FLIGHT SUPPLY / SHOP</p><h1>Stock your <em>ship</em></h1><p class="menu-copy">Buy single-use power-ups with claimed asteroids, or spend special asteroids on a collection wheel.</p>`;
     const inventory = getInventory();
+    const storeSection = createStoreSection();
     const currency = document.createElement("p");
     currency.className = "shop-currency";
     currency.textContent = `NORMAL ${asteroidsClaimed}  /  SPECIAL ${specialAsteroids}`;
@@ -4726,7 +4832,7 @@ function showShop() {
         }
     });
     cooldownReset.append(cooldownTitle, cooldownDescription, cooldownBuy);
-    menu.append(currency, grid, wheel, cooldownReset, createTextButton("Mission select", showLevelMenu), createTextButton("Main menu", showMenu), createPageCounter());
+    menu.append(currency, grid, wheel, cooldownReset, storeSection, createTextButton("Mission select", showLevelMenu), createTextButton("Main menu", showMenu), createPageCounter());
     document.body.replaceChildren(menu);
 }
 
