@@ -1962,3 +1962,9 @@ body[data-level-theme="nebula"] #game-world:not(.flipped-route) { background: ra
 body[data-level-theme="solar"] #game-world:not(.flipped-route) { background: radial-gradient(circle at 80% 12%, #ffcf6e88 0 6%, #ed765744 10%, transparent 26%), linear-gradient(180deg, #3d2412 0%, #6b3518 60%, #2a170c 100%); }
 body[data-level-theme="frost"] #game-world:not(.flipped-route) { background: linear-gradient(180deg, #123a4d 0%, #2f7088 60%, #0f2b3a 100%); }
 body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radial-gradient(circle at 50% 40%, #1b1b33 0 8%, transparent 40%), #050509; }
+
+/* Human check picture */
+.human-check-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.human-check-image { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid var(--rv-border); border-radius: 8px; image-rendering: auto; }
+.human-check-image[hidden] { display: none; }
+.human-check-refresh { padding: 6px 0; }
