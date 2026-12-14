@@ -5291,8 +5291,19 @@ app.post("/api/codes/redeem", requireSameOrigin, codeRedemptionLimiter, requireU
 // ---- In-game store (Stripe Checkout) ----
 let stripeClient = null;
 let stripeClientKey = "";
+// The Vercel Stripe integration manages STRIPE_SECRET_KEY and keeps it on the
+// sandbox account, so the live key is added by hand as STRIPE_LIVE_SECRET_KEY.
+// When that is set it wins; otherwise the integration's key is used.
+export function stripeSecretKey() {
+  const live = process.env.STRIPE_LIVE_SECRET_KEY?.trim() ?? "";
+  if (live) return live;
+  return process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+}
+function usingLiveKeyOverride() {
+  return Boolean(process.env.STRIPE_LIVE_SECRET_KEY?.trim());
+}
 function getStripe() {
-  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const key = stripeSecretKey();
   if (!key) return null;
   if (!stripeClient || stripeClientKey !== key) {
     stripeClient = new Stripe(key);
@@ -5303,7 +5314,7 @@ function getStripe() {
 /** Lets tests swap in a fake Stripe client. */
 export function setStripeClientForTests(client) {
   stripeClient = client;
-  stripeClientKey = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  stripeClientKey = stripeSecretKey();
 }
 
 const storeCheckoutLimiter = rateLimit({
@@ -5321,7 +5332,7 @@ function stripeKeyIsTest(key) {
 // only owner accounts can see it and run test purchases. It opens for
 // everyone on its own as soon as a live key is set.
 function storeOpenFor(user) {
-  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const key = stripeSecretKey();
   if (!key) return false;
   if (!stripeKeyIsTest(key)) return true;
   return Boolean(user && isOwnerEquivalentRole(user.role));
@@ -5338,7 +5349,7 @@ app.get("/api/store/products", async (req, res, next) => {
     let progress = {};
     const user = await getAuthenticatedUser(req).catch(() => null);
     if (user) progress = await readStoredProgress(await getDatabase(), user.id);
-    const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+    const key = stripeSecretKey();
     const enabled = storeOpenFor(user);
     res.json({ products: enabled ? publicStoreProducts(progress) : [], enabled, testMode: Boolean(key) && stripeKeyIsTest(key) });
   } catch (error) {
@@ -5449,7 +5460,7 @@ app.post("/api/store/confirm", requireSameOrigin, storeCheckoutLimiter, requireU
 });
 
 function stripeMode() {
-  const key = process.env.STRIPE_SECRET_KEY?.trim() ?? "";
+  const key = stripeSecretKey();
   return key.startsWith("sk_live_") || key.startsWith("rk_live_") ? "live" : "test";
 }
 
@@ -5457,7 +5468,12 @@ function stripeMode() {
 // from the endpoint the owner created with the Control Center button. The
 // stored copy lives in its own collection and is never sent to any client.
 async function getStripeWebhookSecret(db) {
-  const fromEnv = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  // STRIPE_WEBHOOK_SECRET belongs with the integration's key. With the live
+  // key override, only a live secret may be used: STRIPE_LIVE_WEBHOOK_SECRET
+  // or the endpoint made with the Control Center button in live mode.
+  const fromEnv = usingLiveKeyOverride()
+    ? process.env.STRIPE_LIVE_WEBHOOK_SECRET?.trim()
+    : process.env.STRIPE_WEBHOOK_SECRET?.trim();
   if (fromEnv) return { secret: fromEnv, source: "environment" };
   const stored = await db.collection("store_config").findOne({ _id: `webhook-${stripeMode()}` });
   return typeof stored?.secret === "string" && stored.secret ? { secret: stored.secret, source: "control-center", url: stored.url } : null;
