@@ -2332,7 +2332,11 @@ function showMenu() {
         menu.className = "menu-screen home-screen";
         menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span>${localStorage.getItem("orbit-supporter") === "1" ? `<span class="supporter-badge"><strong>★</strong> supporter</span>` : ""}</div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
     const menuActions = document.createElement("nav"); menuActions.className = "menu-actions";
-    menuActions.append(createMenuButton("Launch mission", showLevelMenu), createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Customization", showCustomization), createMenuButton("Power-up shop", showShop), createMenuButton("Flight settings", showSettings));
+    // Launch mission leads across the full width; the four other places sit
+    // in an even 2 x 2 grid below it so no button is left alone on a row.
+    const launchButton = createMenuButton("Launch mission", showLevelMenu);
+    launchButton.classList.add("menu-primary");
+    menuActions.append(launchButton, createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Power-up shop", showShop), createMenuButton("Customization", showCustomization), createMenuButton("Flight settings", showSettings));
     const accountRail = document.createElement("aside");
     accountRail.className = "account-rail";
     const accountButton = createTextButton(currentOnlineUser ? currentOnlineUser.username : "Account", () => showAccount());
@@ -2350,17 +2354,24 @@ function showMenu() {
     updateButton.classList.add("update-log-rail-button");
     updateButton.setAttribute("aria-label", "Open update log");
     updateRail.append(updateButton);
-    const secondaryActions = document.createElement("div"); secondaryActions.className = "secondary-actions"; secondaryActions.append(createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits), createDiscordLink());
+    const secondaryActions = document.createElement("div"); secondaryActions.className = "secondary-actions";
+    // Offline owner only shows while the server is down. It lives in the link
+    // row so it never stacks on top of the Winter Orbit corner button.
     const offlineOwnerButton = createTextButton("Offline owner", showOfflineOwnerUnlock);
     offlineOwnerButton.classList.add("offline-owner-button");
     offlineOwnerButton.setAttribute("aria-label", "Open offline owner access");
     offlineOwnerButton.hidden = true;
+    secondaryActions.append(createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits), createDiscordLink(), offlineOwnerButton);
+    // Updates and the account sit together in the top-left corner.
+    const homeTopBar = document.createElement("div");
+    homeTopBar.className = "home-top-bar";
+    homeTopBar.append(updateRail, accountRail);
     const holidayButton = createTextButton("Winter Orbit", enterChristmasEvent);
     holidayButton.classList.add("holiday-tree-button");
     holidayButton.innerHTML = `<span aria-hidden="true">🎄</span><b>Winter Orbit</b><small>Limited winter routes</small>`;
     holidayButton.setAttribute("aria-label", "Open Winter Orbit");
     holidayButton.hidden = !canAccessChristmasEvent();
-    menu.append(updateRail, accountRail, menuActions, secondaryActions, createHomeOnlineArea(), holidayButton, offlineOwnerButton);
+    menu.append(homeTopBar, menuActions, secondaryActions, createHomeOnlineArea(), holidayButton);
     menu.append(createPageCounter()); document.body.replaceChildren(menu);
     if (sharedRoutesNeedRecoveryNotice) {
         showAccountSyncWarning("The server returned no shared routes, so this device's cached routes were kept. Check the server database before clearing this device's data.");

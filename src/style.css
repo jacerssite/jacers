@@ -1985,3 +1985,18 @@ body[data-level-theme="void"] #game-world:not(.flipped-route) { background: radi
 .store-admin-summary { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 12px; font: .75rem 'DM Mono', monospace; }
 .store-admin-summary dt { color: #99b3a6; }
 .store-admin-summary dd { margin: 0; color: #f3f5e9; overflow-wrap: anywhere; }
+
+/* Home screen button layout: one wide launch button, a 2 x 2 grid below it,
+   and Updates + account grouped in the top-left corner. */
+.menu-actions .menu-primary { grid-column: 1 / -1; min-height: 58px; font-size: 1.05rem; }
+.home-top-bar { position: fixed; z-index: 12; top: 18px; left: 18px; display: flex; align-items: center; gap: 10px; }
+.home-top-bar .update-log-rail, .home-top-bar .account-rail { position: static; transform: none; }
+.home-top-bar .account-rail-button { display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 0; padding: 8px 12px; border-radius: 999px; font-size: .62rem; }
+.home-top-bar .account-rail-button::before { width: 18px; height: 18px; margin: 0; font-size: .7rem; line-height: 15px; }
+.home-top-bar .account-rail-button:hover, .home-top-bar .account-rail-button:focus-visible { transform: translateY(-2px); }
+.home-top-bar .account-rail-button { position: relative; }
+.secondary-actions .offline-owner-button { position: static; }
+@media (max-width: 600px) {
+	.home-top-bar { top: 12px; left: 12px; gap: 8px; }
+	.home-screen .home-top-bar .account-rail { position: static; }
+}
