@@ -1914,3 +1914,9 @@ select { border-radius: var(--rv-radius-sm); }
 .account-delete-section h2 { color: var(--rv-danger); }
 .account-delete-section .menu-button.danger { border-color: var(--rv-danger); color: #1a0b0e; background: var(--rv-danger); }
 .account-delete-section .menu-button.danger:hover, .account-delete-section .menu-button.danger:focus-visible { background: #ffb3aa; }
+
+/* Human check picture */
+.human-check-picture { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.human-check-image { display: block; width: 240px; max-width: 100%; height: auto; border: 1px solid var(--rv-border); border-radius: 8px; image-rendering: auto; }
+.human-check-image[hidden] { display: none; }
+.human-check-refresh { padding: 6px 0; }

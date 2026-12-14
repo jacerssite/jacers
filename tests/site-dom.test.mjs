@@ -1977,3 +1977,44 @@ test("staff accounts do not get the self-delete option", async () => {
     }
   }
 });
+
+test("sign-up shows the human check as a picture with a New picture button and reloads it after a failed attempt", async () => {
+  let challengeLoads = 0;
+  let registerAttempts = 0;
+  const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
+  const { dom, document, window } = await createPage({
+    "GET /api/auth/human-challenge": () => {
+      challengeLoads++;
+      return { token: `token-${challengeLoads}`, mode: "captcha", question: "Type the 6 characters in the picture.", image: pixel };
+    },
+    "POST /api/auth/register": ({ init }) => {
+      registerAttempts++;
+      assert.equal(JSON.parse(init.body).humanChallenge.token, `token-${challengeLoads}`);
+      return { status: 409, json: { error: "That username is already taken." } };
+    },
+  });
+  try {
+    await delay(30);
+    clickButton(document, "Account");
+    clickButton(document, "Create a new account");
+    await waitFor(() => !document.querySelector('input[name="human-answer"]').disabled, "Human check did not load");
+    const image = document.querySelector(".human-check-image");
+    assert.ok(image && !image.hidden, "The check should be shown as a picture");
+    assert.equal(image.getAttribute("src"), pixel);
+    assert.match(document.querySelector(".human-check-status").textContent, /in the picture/);
+    assert.equal(challengeLoads, 1);
+
+    clickButton(document, "New picture");
+    await waitFor(() => challengeLoads === 2 && !document.querySelector('input[name="human-answer"]').disabled, "New picture did not load");
+
+    document.querySelector('input[name="username"]').value = "Pilot_7";
+    document.querySelector('input[name="human-answer"]').value = "ABCDEF";
+    document.querySelector('input[name="password"]').value = "a-valid-password";
+    document.querySelector(".account-form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    await waitFor(() => registerAttempts === 1, "Sign-up was not attempted");
+    await waitFor(() => challengeLoads === 3, "A fresh picture was not loaded after the failed sign-up");
+    assert.equal(document.querySelector('input[name="human-answer"]').value, "", "Old answer should be cleared for the new picture");
+  } finally {
+    dom.window.close();
+  }
+});
