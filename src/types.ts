@@ -76,8 +76,8 @@ export type ManagedUser = {
     recoveryLockState: "locked" | "clear";
     progress: Record<string, string>;
 };
-export type OnlineLeaderboardEntry = { id: string; userId: string; username: string; role?: OnlineUser["role"]; level: string; timeMs: number; abilities: string[]; achievedAt: string };
-export type OnlinePlayerPresence = { id: string; username: string; role?: OnlineUser["role"] };
+export type OnlineLeaderboardEntry = { id: string; userId: string; username: string; role?: OnlineUser["role"]; title?: string; titleStyle?: ProfileTitleStyle | null; level: string; timeMs: number; abilities: string[]; achievedAt: string };
+export type OnlinePlayerPresence = { id: string; username: string; role?: OnlineUser["role"]; title?: string; titleStyle?: ProfileTitleStyle | null };
 export type ProfileTitleRequirement = {
     type: "routes" | "golden" | "prestige" | "roulette" | "locked" | "enemies" | "bosses";
     amount: number;
@@ -115,14 +115,14 @@ export type PlayerLevelPlacement = {
     total: number;
     timeMs: number;
 };
-export type FriendEntry = { userId: string; username: string; role: OnlineUser["role"]; title: string; isOnline: boolean; unread: number; createdAt?: string };
+export type FriendEntry = { userId: string; username: string; role: OnlineUser["role"]; title: string; titleStyle?: ProfileTitleStyle | null; isOnline: boolean; unread: number; createdAt?: string };
 export type FriendRequest = { id: string; userId: string; username: string; role: OnlineUser["role"]; title: string; createdAt: string; direction: "incoming" | "outgoing" };
 export type ChatAttachment = { kind: "image" | "gif" | "video"; url: string; contentType: string; bytes: number };
 export type ChatReaction = { emoji: string; count: number; reacted: boolean };
 export type ChatMention = { id: string; username: string; role: OnlineUser["role"] };
 export type ChatReplyPreview = { id: string; senderId: string; sender: string; text: string };
 export type ChatNotification = { id: string; kind: "direct" | "mention"; sender: string; senderId: string; text: string; conversationUserId?: string };
-export type ChatMessage = { id: string; conversationId: string; senderId: string; sender: string; role: OnlineUser["role"]; text: string; mentions?: ChatMention[]; replyTo?: ChatReplyPreview | null; attachment?: ChatAttachment; reactions?: ChatReaction[]; createdAt: string; readAt?: string | null; editedAt?: string | null; deletedAt?: string | null };
+export type ChatMessage = { id: string; conversationId: string; senderId: string; sender: string; role: OnlineUser["role"]; title?: string; titleStyle?: ProfileTitleStyle | null; text: string; mentions?: ChatMention[]; replyTo?: ChatReplyPreview | null; attachment?: ChatAttachment; reactions?: ChatReaction[]; createdAt: string; readAt?: string | null; editedAt?: string | null; deletedAt?: string | null };
 export type ChatConversation = { id: string; userId: string; username: string; role: OnlineUser["role"]; isOnline: boolean; lastMessagePreview: string; lastMessageAt: string | null; unread: number };
 export type RouletteTier = {
     buyIn: 5 | 10 | 25;
@@ -185,3 +185,6 @@ export type GameConfig = {
         };
     };
 };
+
+/** A player shown in a list (presence, chat), with the title they have equipped. */
+export type ListedPlayer = { id: string; username: string; role?: OnlineUser["role"]; title?: string; titleStyle?: ProfileTitleStyle | null };

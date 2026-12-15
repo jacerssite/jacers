@@ -1,7 +1,8 @@
 // — Vslxped
 // Friends tab for the account screen: search pilots by username, then add them,
 // check their profile, unadd them, or block them. Also lists current friends.
-import type { OnlineUser } from "./types";
+import type { OnlineUser, ProfileTitleStyle } from "./types";
+import { createTitleBadge } from "./title-style";
 import {
     acceptFriendRequest,
     blockUser,
@@ -24,7 +25,7 @@ type FriendsPanelContext = {
     onPendingChange?: (pending: number) => void;
 };
 
-type RowPlayer = { id: string; username: string; role: OnlineUser["role"] };
+type RowPlayer = { id: string; username: string; role: OnlineUser["role"]; title?: string; titleStyle?: ProfileTitleStyle | null };
 type ActionVariant = "primary" | "danger" | "";
 
 const RELATION_LABELS: Record<PlayerRelation, string> = {
@@ -162,6 +163,11 @@ export function createFriendsPanel(context: FriendsPanelContext) {
         const name = document.createElement("b");
         name.textContent = player.username;
         info.append(name);
+        if (player.title) {
+            const titleBadge = createTitleBadge(player.title, player.titleStyle);
+            titleBadge.classList.add("friends-title");
+            info.append(titleBadge);
+        }
         if (online !== undefined) {
             // A spelled-out status next to the name, matching the dots in DMs.
             const status = document.createElement("span");
@@ -239,8 +245,8 @@ export function createFriendsPanel(context: FriendsPanelContext) {
         // Online friends first; otherwise keep the server's order.
         const ordered = [...snapshot.friends.filter((friend) => friend.isOnline), ...snapshot.friends.filter((friend) => !friend.isOnline)];
         ordered.forEach((friend) => {
-            const player: RowPlayer = { id: friend.userId, username: friend.username, role: friend.role };
-            friendsList.append(playerRow(player, [friend.title], [profileButton(player), confirmUnadd(player, "Unfriend"), confirmBlock(player)], friend.isOnline));
+            const player: RowPlayer = { id: friend.userId, username: friend.username, role: friend.role, title: friend.title, titleStyle: friend.titleStyle };
+            friendsList.append(playerRow(player, [], [profileButton(player), confirmUnadd(player, "Unfriend"), confirmBlock(player)], friend.isOnline));
         });
     }
 

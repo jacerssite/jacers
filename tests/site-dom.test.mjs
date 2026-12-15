@@ -812,6 +812,39 @@ test("global chat remains usable when the friends snapshot is unavailable", asyn
   }
 });
 
+test("usernames in lists, chat and the leaderboard show the title the player has on", async () => {
+  const style = { color: "#7df9ff", animation: "none" };
+  const user = { username: "Pilot_7", role: "player", appearOffline: false, leaderboardOptIn: true, allowFriendRequests: true };
+  const entry = { id: "entry", userId: "a1", username: "AcePilot", title: "Void Walker", titleStyle: style, level: "Vega Outpost", timeMs: 12000, abilities: [] };
+  const { dom, document, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/presence": { users: [{ id: "a1", username: "AcePilot", role: "player", title: "Void Walker", titleStyle: style }, { id: "b2", username: "Nova", role: "player" }], truncated: false },
+    "/api/leaderboard": { entries: [entry] },
+    "/api/friends": { friends: [{ userId: "a1", username: "AcePilot", role: "player", title: "Void Walker", titleStyle: style, isOnline: true, unread: 0 }], incoming: [], outgoing: [] },
+    "/api/chat/global": { messages: [{ id: "m1", conversationId: "global", senderId: "a1", sender: "AcePilot", role: "player", title: "Void Walker", titleStyle: style, text: "hi all", createdAt: new Date().toISOString() }] },
+  });
+  try {
+    await waitFor(() => /2 players online/.test(document.querySelector(".home-online")?.textContent ?? ""), "Online list did not load");
+    const homeBadges = [...document.querySelectorAll(".home-online .pilot-title-badge")];
+    assert.deepEqual(homeBadges.map((badge) => badge.textContent), ["Void Walker"], "Only players with a title get a badge");
+    assert.equal(homeBadges[0].style.getPropertyValue("--title-color"), "#7df9ff", "The badge uses the player's title colour");
+
+    document.querySelector(".chat-launch-button").click();
+    await waitFor(() => document.querySelector(".chat-message .pilot-title-badge"), "Chat author title did not render");
+    assert.equal(document.querySelector(".chat-message .pilot-title-badge").textContent, "Void Walker");
+    document.querySelector(".chat-launch-button").click();
+
+    clickButton(document, "All missions");
+    clickButton(document, "Online leaderboard");
+    await waitFor(() => document.querySelector(".leaderboard-player-button .pilot-title-badge"), "Leaderboard title did not render");
+    assert.equal(document.querySelector(".leaderboard-player-button .pilot-title-badge").textContent, "Void Walker");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("malformed local saves do not stop the game from opening", async () => {
   const { dom, document, errors } = await createPage({}, {
     "orbit-custom-levels": "{}",

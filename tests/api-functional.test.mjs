@@ -192,12 +192,18 @@ test("staff leaderboard returns player IDs and concurrent best runs keep the fas
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const origin = `http://127.0.0.1:${server.address().port}`;
     const cookie = "jacer_session=test-session";
+    progressRecord = { _id: userId, data: { "orbit-title": "cadet", "orbit-title-unlock-cadet": "1" } };
     const staffResponse = await fetch(`${origin}/api/router?_route=staff/leaderboard`, { headers: { cookie } });
     assert.equal(staffResponse.status, 200);
     const staff = await staffResponse.json();
     assert.equal(staff.entries[0].userId, userId.toHexString());
+    assert.equal(staff.entries[0].title, "Cadet");
     const publicLeaderboard = await fetch(`${origin}/api/router?_route=leaderboard`);
     assert.equal(publicLeaderboard.status, 200);
+    const publicEntry = (await publicLeaderboard.json()).entries[0];
+    assert.equal(publicEntry.title, "Cadet", "Leaderboard rows carry the title the player has on");
+    assert.equal(publicEntry.titleStyle.color, "#71dc91");
+    progressRecord = null;
 
     const publicProfile = await fetch(`${origin}/api/router?_route=players/${userId.toHexString()}`);
     assert.equal(publicProfile.status, 200);
