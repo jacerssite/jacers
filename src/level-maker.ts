@@ -253,8 +253,8 @@ export function createLevelMaker(context: LevelMakerContext) {
         const stopPainting = () => { painting = false; };
         globalThis.addEventListener("pointerup", stopPainting);
         globalThis.addEventListener("pointercancel", stopPainting);
-        const tileLabels: Record<string, string> = { empty: "Erase", wall: "Platform", block: "Block", miniBoss: "Dark Knight", titan: "Titan", special: "Special asteroid", exitKey: "Exit key" };
-        tileLabels.powerupShield = "Shield power-up"; tileLabels.powerupBoost = "Boost power-up"; tileLabels.powerupRapid = "Rapid power-up"; tileLabels.powerupCannon = "Cannon power-up"; tileLabels.powerupStar = "Rainbow Star";
+        const tileLabels: Record<string, string> = { empty: "Erase", wall: "Platform", block: "Block", spike: "Spike", gravity: "Gravity", portal: "Portal", asteroid: "Asteroid", enemy: "Enemy", miniBoss: "Dark Knight", titan: "Titan", special: "Special asteroid", exitKey: "Exit key" };
+        tileLabels.powerupShield = "Shield power-up"; tileLabels.powerupBoost = "Boost power-up"; tileLabels.powerupRapid = "Rapid Fire power-up"; tileLabels.powerupCannon = "Cannon power-up"; tileLabels.powerupStar = "Rainbow Star";
         const tileIcons: Record<string, string> = {
             empty: "\u232b", wall: "\u25ac", block: "\u25c6", spike: "\u25b2", gravity: "\u2195", portal: "\u25c9",
             asteroid: "\u2726", special: "\u2739", enemy: "\u2620", miniBoss: "\u265e", titan: "\u265b", exitKey: "\u26bf",

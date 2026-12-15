@@ -1735,7 +1735,7 @@ test("workshop switches between normal and flipped areas without silently droppi
     clickButton(document, "Open level maker");
     const prestige = [...document.querySelectorAll("label")].find((label) => label.textContent.includes("Prestige route")).querySelector("input");
     prestige.click();
-    clickButton(document, "gravity");
+    clickButton(document, "Gravity");
     document.querySelector('[aria-label="Normal tile 1"]').click();
     const flipped = [...document.querySelectorAll("button")].find((button) => button.textContent === "Flipped planet area");
     assert.equal(flipped.hidden, false);
