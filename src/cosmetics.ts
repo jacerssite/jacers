@@ -4,9 +4,9 @@ import ufoShipImage from "./assets/ships/ufo.svg";
 import swordShipImage from "./assets/ships/sword.svg";
 import jackpotCrownImage from "./assets/ships/jackpot-crown.svg";
 import goldenCrownImage from "./assets/ships/golden-crown.svg";
-import prestigeCometImage from "./assets/ships/prestige-comet.png";
-import prestigeHaloImage from "./assets/ships/prestige-halo.png";
-import prestigeNovaImage from "./assets/ships/prestige-nova.png";
+import prestigeCometImage from "./assets/ships/prestige-comet.svg";
+import prestigeHaloImage from "./assets/ships/prestige-halo.svg";
+import prestigeNovaImage from "./assets/ships/prestige-nova.svg";
 
 import type { AvatarStyle, Rarity, SkinStyle, TrailStyle } from "./types";
 
