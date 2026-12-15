@@ -75,11 +75,11 @@ test("client normal, secret, and prestige routes match the stable server reward 
   const { dom, document } = await createPage({
     "/api/auth/session": { user: { id: "owner1", username: "Owner", role: "owner" } },
   });
-  const readRouteNames = () => [...document.querySelectorAll(".level-button")].map((button) => button.querySelector("span").textContent.replace(/^(?:\d+|\?{2})\s*/, ""));
+  const readRouteNames = () => [...document.querySelectorAll(".level-button")].map((button) => { const span = button.querySelector("span").cloneNode(true); span.querySelectorAll("em").forEach((tag) => tag.remove()); return span.textContent; }).map((text) => text.replace(/^(?:\d+|\?{2})\s*/, ""));
   const expectedNames = (indices) => indices.map((index) => TRUSTED_LEVEL_REWARDS[index].name);
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     await waitFor(() => document.querySelectorAll(".level-button").length === 20, "Normal route list did not load");
     assert.deepEqual(readRouteNames(), expectedNames([
       ...Array.from({ length: 12 }, (_, index) => index),
@@ -150,7 +150,7 @@ test("an empty shared-route response preserves cached routes and warns on the ho
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
     await waitFor(() => document.querySelector(".account-sync-warning"), "Missing shared routes should warn the player");
     assert.match(document.querySelector(".account-sync-warning").textContent, /cached routes were kept/i);
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     await waitFor(
       () => [...document.querySelectorAll(".level-button")].some((button) => button.textContent.includes(cachedRoute.name)),
       "Cached shared route was not available in mission select",
@@ -184,7 +184,7 @@ test("main menus, customization, settings, and a mission respond to player actio
     clickButton(document, "Main menu");
     clickButton(document, "Credits");
     clickButton(document, "Back");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     assert.ok(document.querySelector(".game-frame"));
     window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "ArrowRight", key: "ArrowRight" }));
@@ -202,7 +202,7 @@ test("phone viewport and held touch controls support mission movement", async ()
   const { dom, document, window } = await createPage();
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
     const right = document.querySelector('.control-button[aria-label="Hold to move right"]');
@@ -233,7 +233,7 @@ function pointerEvent(window, type, pointerId = 1) {
 
 async function startFirstMission(document) {
   await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
-  clickButton(document, "Launch mission");
+  clickButton(document, "All missions");
   document.querySelector(".level-button:not([disabled])").click();
   await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
 }
@@ -322,7 +322,7 @@ test("power-ups have configurable keyboard shortcuts that activate inventory and
     assert.equal(keyFor("Use Shield power-up"), "5");
 
     clickButton(document, "Back");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
     assert.match(document.querySelector(".controls-key-hint").textContent, /Shield 5 · Boost 2 · Rapid Fire 3 · Cannon 4/);
@@ -554,7 +554,7 @@ test("Backspace returns to the previous in-app screen", async () => {
   const { dom, document, window, errors } = await createPage();
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     clickButton(document, "Customization");
     window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "Backspace", key: "Backspace" }));
     assert.ok(document.querySelector(".level-menu"), "Backspace should return to mission select");
@@ -570,7 +570,7 @@ test("Prestige is offered after every normal route is complete without a Prestig
   const incomplete = await createPage();
   try {
     await waitFor(() => incomplete.document.querySelector(".home-screen"), "Home screen did not load");
-    clickButton(incomplete.document, "Launch mission");
+    clickButton(incomplete.document, "All missions");
     assert.equal([...incomplete.document.querySelectorAll(".level-button")].some((button) => button.textContent.includes("Prestige now")), false);
     const normalLevels = [...incomplete.document.querySelectorAll(".level-button")];
     assert.equal(normalLevels.length, 20);
@@ -594,7 +594,7 @@ test("Prestige is offered after every normal route is complete without a Prestig
       ...Array.from({ length: 6 }, (_, index) => index + 30),
     ];
     normalRouteIndices.forEach((index) => complete.window.localStorage.setItem(`orbit-level-complete-${index}`, "1"));
-    clickButton(complete.document, "Launch mission");
+    clickButton(complete.document, "All missions");
     assert.ok([...complete.document.querySelectorAll("button")].some((button) => button.textContent.includes("Prestige now")));
     assert.equal([...complete.document.querySelectorAll(".level-button")].some((button) => button.textContent.includes("Prestige Gate")), false);
   } finally {
@@ -677,8 +677,8 @@ test("a player who clears every normal route can prestige and the server accepts
     assert.equal(stored["orbit-level-complete-3"], undefined, "Normal routes reset");
     assert.equal(stored["orbit-level-complete-12"], "1", "Non-normal route progress is kept");
     assert.equal(stored["orbit-key-eclipse"], "1", "Secret keys are kept");
-    await waitFor(() => [...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "Launch mission"), "Main menu did not return after prestige");
-    clickButton(document, "Launch mission");
+    await waitFor(() => [...document.querySelectorAll("button")].some((button) => button.textContent.trim() === "All missions"), "Main menu did not return after prestige");
+    clickButton(document, "All missions");
     const planet = [...document.querySelectorAll("button")].find((button) => button.textContent.startsWith("Fly to prestige planet"));
     assert.ok(planet && !planet.disabled, "Prestige 1 should open the prestige planet");
     assert.deepEqual(errors, []);
@@ -951,7 +951,7 @@ test("startup waits for account progress and blocks gameplay until a failed load
   try {
     await waitFor(() => document.querySelector(".home-screen"), "Home screen did not appear after account load failure");
     assert.ok(document.querySelector(".account-sync-warning"), "Account load failure should be visible");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     const firstRoute = document.querySelector(".level-button:not([disabled])");
     assert.ok(firstRoute, "First route should be listed");
     firstRoute.click();
@@ -1071,7 +1071,7 @@ test("leaderboard profiles show the player's presence and character", async () =
   const { dom, document, errors } = await createPage({ "/api/leaderboard": { entries: [entry] }, "/api/players/player1": { player } });
   try {
     await delay(30);
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     clickButton(document, "Online leaderboard");
     await waitFor(() => document.querySelector(".leaderboard-player-button"), "Leaderboard did not load");
     clickButton(document, "Pilot_7");
@@ -1097,7 +1097,7 @@ test("owner leaderboard wipe requires typed confirmation and reports successful 
   });
   try {
     await delay(30);
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     clickButton(document, "Online leaderboard");
     await waitFor(() => [...document.querySelectorAll("button")].some((button) => button.textContent === "Wipe leaderboard scores and personal best times"), "Owner wipe control did not load");
     clickButton(document, "Wipe leaderboard scores and personal best times");
@@ -1136,7 +1136,7 @@ test("signed-in player profiles animate their character before friend data finis
   });
   try {
     await delay(30);
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     clickButton(document, "Online leaderboard");
     await waitFor(() => document.querySelector(".leaderboard-player-button"), "Leaderboard did not load");
     clickButton(document, "Pilot_7");
@@ -1163,7 +1163,7 @@ test("leaderboard keeps the latest level selection when responses arrive out of 
   });
   try {
     await delay(30);
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     clickButton(document, "Online leaderboard");
     const picker = document.querySelector(".leaderboard-level-picker");
     picker.value = "Vega Outpost";
@@ -1429,7 +1429,7 @@ test("owner star opens paused in-game quick tools and applies personal test reso
   const { dom, document, window } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} } });
   try {
     await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
     await waitFor(() => document.querySelector(".owner-account-indicator"), "Owner quick button was not restored in-game");
@@ -1456,7 +1456,7 @@ test("tester bubble opens an isolated quick panel with tester styling", async ()
   const { dom, document } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} } });
   try {
     await waitFor(() => document.querySelector('[aria-label="Account: Tester_1"]'), "Tester session was not restored");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
     await waitFor(() => document.querySelector(".tester-role"), "Tester quick button was not restored in-game");
@@ -1875,7 +1875,7 @@ test("quick tools show live level stats and can reload their values", async () =
   const { dom, document } = await createPage({ "/api/auth/session": { user }, "/api/account/progress": { progress: {} } });
   try {
     await waitFor(() => document.querySelector('[aria-label="Account: Owner_1"]'), "Owner session was not restored");
-    clickButton(document, "Launch mission");
+    clickButton(document, "All missions");
     document.querySelector(".level-button:not([disabled])").click();
     await waitFor(() => document.querySelector(".game-frame"), "Mission did not start");
     await waitFor(() => document.querySelector(".owner-account-indicator"), "Owner quick button was not restored in-game");
@@ -2209,6 +2209,53 @@ test("owners turn on the Stripe webhook backup from the Control Center", async (
     clickButton(document, "Set up webhook backup");
     await waitFor(() => setupCalls === 1 && document.querySelector(".store-admin-summary")?.textContent.includes("On: https://www.jacers.site/api/store/webhook"), "Webhook status did not update");
     assert.ok([...document.querySelectorAll("button")].some((button) => button.textContent === "Redo webhook setup"));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("Play shows the tutorial once, then goes straight to the next mission", async () => {
+  const { dom, document } = await createPage();
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    const play = document.querySelector(".play-next-button");
+    assert.ok(play, "Home screen should have a Play button");
+    assert.match(play.textContent, /Next: Vega Outpost/);
+    play.click();
+    const overlay = document.querySelector(".tutorial-overlay");
+    assert.ok(overlay, "The first Play should open How to play");
+    assert.equal(document.querySelector(".game-frame"), null, "The mission waits for the tutorial");
+    for (let step = 0; step < 4; step++) clickButton(document, "Next");
+    assert.match(document.querySelector(".tutorial-card h2").textContent, /beacon/i);
+    clickButton(document, "Start mission");
+    await waitFor(() => document.querySelector(".game-frame"), "Mission did not start after the tutorial");
+    assert.equal(document.querySelector(".tutorial-overlay"), null);
+    assert.match(document.querySelector(".sector-intro")?.textContent ?? "", /Vega Outpost/);
+    assert.equal(document.defaultView.localStorage.getItem("jacer-tutorial-seen"), "1");
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("Enter on the home screen starts the first uncleared mission and mission select marks it", async () => {
+  const { dom, document, window } = await createPage({}, {
+    "jacer-tutorial-seen": "1",
+    "orbit-level-complete-0": "1",
+    "orbit-level-1": "1",
+  });
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    assert.match(document.querySelector(".play-next-button").textContent, /Next: Emberline Run/);
+    clickButton(document, "All missions");
+    await waitFor(() => document.querySelector(".level-button.next-mission"), "Mission select should mark the next mission");
+    const next = document.querySelector(".level-button.next-mission");
+    assert.match(next.textContent, /Emberline Run/);
+    assert.equal(document.activeElement, next, "The next mission should have focus so Enter starts it");
+    clickButton(document, "Main menu");
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not return");
+    document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await waitFor(() => document.querySelector(".game-frame"), "Enter did not start the mission");
+    assert.match(document.querySelector(".sector-intro")?.textContent ?? "", /Emberline Run/);
   } finally {
     dom.window.close();
   }

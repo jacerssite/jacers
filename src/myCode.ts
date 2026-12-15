@@ -20,6 +20,7 @@ import { createRouletteFields } from "./roulette-editor";
 import { createChat } from "./chat";
 import { acceptFriendRequest, blockUser, declineFriendRequest, loadBlockedUsers, loadFriends, removeFriend, unblockUser } from "./friends";
 import { createFriendsPanel } from "./friends-panel";
+import { hasSeenTutorial, showTutorial } from "./tutorial";
 
 const playerLabel = document.createElement("div");
 const world = document.createElement("main");
@@ -244,6 +245,10 @@ function readControlBindings(): Record<ControlAction, string> {
 let controlBindings = readControlBindings();
 let mouseAim = { x: 148, y: 29 };
 let hasMouseAim = false;
+// Small screens shrink the whole game world so a full-height route still fits
+// (the world is laid out for a 400px tall view).
+const WORLD_VIEW_HEIGHT = 400;
+let worldScale = 1;
 let accountProgressTimer = 0;
 let accountProgressSyncing = false;
 let accountProgressLoadRetryAt = 0;
@@ -2331,6 +2336,56 @@ function showOfflineOwnerUnlock() {
     phrase.focus();
 }
 
+function escapeMenuText(text: string) {
+    return text.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
+}
+
+function isTouchDevice() {
+    return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+function openTutorial(finishLabel?: string, onClose?: (how: "finished" | "skipped" | "cancelled") => void) {
+    showTutorial({
+        touch: isTouchDevice(),
+        keys: {
+            left: formatControlBinding(controlBindings.left), right: formatControlBinding(controlBindings.right),
+            jump: formatControlBinding(controlBindings.jump), down: formatControlBinding(controlBindings.down),
+            shoot: formatControlBinding(controlBindings.shoot), restart: formatControlBinding(controlBindings.restart),
+        },
+        finishLabel,
+        onClose,
+    });
+}
+
+// The mission a player needs next to progress: the first blue-planet route
+// that is unlocked but not cleared, then the prestige routes they can enter.
+function isRouteUnlocked(index: number, routeIndex: number) {
+    return hasOwnerAccess() || routeIndex === 0 || Number(localStorage.getItem(`orbit-level-${index}`) ?? "0") === 1;
+}
+function getNextMissionIndex(): number | null {
+    const planets: ("normal" | "prestige")[] = canVisitPrestigePlanet() ? ["normal", "prestige"] : ["normal"];
+    for (const planet of planets) {
+        const route = levels.flatMap((level, index) => !level.holiday && !level.secret && !level.customId && !level.localOnly && Boolean(level.prestige) === (planet === "prestige") ? [index] : []);
+        for (const [routeIndex, index] of route.entries()) {
+            if (localStorage.getItem(`orbit-level-complete-${index}`) === "1") continue;
+            if (!isRouteUnlocked(index, routeIndex) || (planet === "prestige" && isPrestigeRouteLocked(levels[index]))) break;
+            return index;
+        }
+    }
+    return null;
+}
+
+function playNextMission() {
+    const next = getNextMissionIndex();
+    if (next === null) { showLevelMenu(); return; }
+    const launch = () => {
+        activePlanet = levels[next].prestige ? "prestige" : "normal";
+        startGame(next);
+    };
+    if (hasSeenTutorial()) { launch(); return; }
+    openTutorial("Start mission", (how) => { if (how !== "cancelled") launch(); });
+}
+
 function showMenu() {
     if (currentOnlineUser?.mustChangePassword) {
         showAccount("Change your temporary password before continuing.");
@@ -2356,11 +2411,23 @@ function showMenu() {
         menu.className = "menu-screen home-screen";
         menu.innerHTML = `<div class="brand-mark">JACER <span>/ 02</span></div><h1>Jacer</h1><p class="menu-copy">Pilot the claim ship through five dangerous sectors. Every asteroid you secure upgrades your flight.</p><div class="home-stats"><span><strong>${asteroidsClaimed}</strong> normal</span><span><strong>${specialAsteroids}</strong> special</span><span><strong>${prestigeLevel}</strong> prestige</span><span><strong>${getCompletedLevelCount()} / ${levels.length}</strong> routes complete</span><span><strong>${getUnlockedSkinCount()}</strong> skins online</span><span><strong>${getUnlockedTrailCount()}</strong> trails online</span>${localStorage.getItem("orbit-supporter") === "1" ? `<span class="supporter-badge"><strong>★</strong> supporter</span>` : ""}</div><p class="prestige-requirement">NEXT PRESTIGE / COMPLETE ALL NORMAL ROUTES</p>`;
     const menuActions = document.createElement("nav"); menuActions.className = "menu-actions";
-    // Launch mission leads across the full width; the four other places sit
+    // Play (with All missions beside it) leads across the full width; the four other places sit
     // in an even 2 x 2 grid below it so no button is left alone on a row.
-    const launchButton = createMenuButton("Launch mission", showLevelMenu);
-    launchButton.classList.add("menu-primary");
-    menuActions.append(launchButton, createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Power-up shop", showShop), createMenuButton("Customization", showCustomization), createMenuButton("Flight settings", showSettings));
+    // Play goes straight to the mission the player needs next; "All missions"
+    // still opens the full mission select.
+    const nextMission = getNextMissionIndex();
+    const launchButton = createMenuButton("Play", () => playNextMission());
+    launchButton.classList.add("menu-primary", "play-next-button");
+    launchButton.innerHTML = nextMission === null
+        ? `<b>Play</b><small>Choose a mission</small>`
+        : `<b>Play</b><small>Next: ${escapeMenuText(levels[nextMission].name)}</small>`;
+    launchButton.setAttribute("aria-label", nextMission === null ? "Play: choose a mission" : `Play next mission: ${levels[nextMission].name}`);
+    const allMissionsButton = createMenuButton("All missions", showLevelMenu);
+    allMissionsButton.classList.add("all-missions-button");
+    const playRow = document.createElement("div");
+    playRow.className = "play-row";
+    playRow.append(launchButton, allMissionsButton);
+    menuActions.append(playRow, createMenuButton("Community levels", () => showCommunityLevels()), createMenuButton("Power-up shop", showShop), createMenuButton("Customization", showCustomization), createMenuButton("Flight settings", showSettings));
     const accountRail = document.createElement("aside");
     accountRail.className = "account-rail";
     const accountButton = createTextButton(currentOnlineUser ? currentOnlineUser.username : "Account", () => showAccount());
@@ -2385,7 +2452,7 @@ function showMenu() {
     offlineOwnerButton.classList.add("offline-owner-button");
     offlineOwnerButton.setAttribute("aria-label", "Open offline owner access");
     offlineOwnerButton.hidden = true;
-    secondaryActions.append(createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits), createDiscordLink(), offlineOwnerButton);
+    secondaryActions.append(createTextButton("How to play", () => openTutorial()), createTextButton("Special asteroid odds", showDropRates), createTextButton("Credits", showCredits), createDiscordLink(), offlineOwnerButton);
     // Updates and the account sit together in the top-left corner.
     const homeTopBar = document.createElement("div");
     homeTopBar.className = "home-top-bar";
@@ -2398,6 +2465,17 @@ function showMenu() {
     const christmasGift = createChristmasDayGiftButton();
     menu.append(homeTopBar, ...(christmasGift ? [christmasGift] : []), menuActions, secondaryActions, createHomeOnlineArea(), holidayButton);
     menu.append(createPageCounter()); document.body.replaceChildren(menu);
+    // Enter on the home screen plays the next mission, like pressing Play.
+    const playOnEnter = (event: KeyboardEvent) => {
+        if (!menu.isConnected) { document.removeEventListener("keydown", playOnEnter); return; }
+        if (event.key !== "Enter" || event.repeat || document.querySelector(".tutorial-overlay, .action-dialog")) return;
+        const target = event.target as HTMLElement | null;
+        if (target && target !== document.body && target.closest("input, textarea, select, button, a, [contenteditable='true']")) return;
+        event.preventDefault();
+        document.removeEventListener("keydown", playOnEnter);
+        playNextMission();
+    };
+    document.addEventListener("keydown", playOnEnter);
     if (sharedRoutesNeedRecoveryNotice) {
         showAccountSyncWarning("The server returned no shared routes, so this device's cached routes were kept. Check the server database before clearing this device's data.");
     }
@@ -2828,6 +2906,9 @@ function showLevelMenu() {
         }
     const levelList = document.createElement("div");
     levelList.className = "level-list";
+    const nextMissionIndex = getNextMissionIndex();
+    let nextMissionButton: HTMLButtonElement | null = null;
+    let levelButtonCount = 0;
     levels.forEach((level, index) => {
         if (level.holiday || level.secret || Boolean(level.prestige) !== (activePlanet === "prestige")) return;
         const visibleLevels = levels.filter((candidate) => !candidate.holiday && !candidate.secret && Boolean(candidate.prestige) === (activePlanet === "prestige"));
@@ -2846,6 +2927,12 @@ function showLevelMenu() {
         if (cleared) button.classList.add("cleared");
         button.innerHTML = `<span><b>${String(routeIndex + 1).padStart(2, "0")}</b> ${level.name}${cleared ? `<em class="level-cleared-tag">✓ CLEARED</em>` : ""}</span><small>${button.disabled ? lockMessage : `${level.asteroids.length} asteroids${requirementTag} / ${level.briefing}`}</small>`;
         if (!button.disabled) button.addEventListener("click", () => startGame(index));
+        if (index === nextMissionIndex && !button.disabled) {
+            button.classList.add("next-mission");
+            button.querySelector("span")?.insertAdjacentHTML("beforeend", `<em class="level-next-tag">NEXT</em>`);
+            nextMissionButton = button;
+        }
+        button.style.setProperty("--row-index", String(levelButtonCount++));
         levelList.append(button);
     });
     const secretGate = document.createElement("button");
@@ -2854,9 +2941,11 @@ function showLevelMenu() {
     secretGate.innerHTML = "<span aria-hidden=\"true\">◯</span><b>Secret space</b><small>Open discovered routes</small>";
     secretGate.addEventListener("click", showSecretLevels);
     const missionActions = document.createElement("nav"); missionActions.className = "secondary-actions";
-    missionActions.append(createTextButton("Customization", showCustomization), createTextButton("Shop", showShop), createTextButton("Settings", showSettings), createTextButton("Main menu", showMenu));
+    missionActions.append(createTextButton("How to play", () => openTutorial()), createTextButton("Customization", showCustomization), createTextButton("Shop", showShop), createTextButton("Settings", showSettings), createTextButton("Main menu", showMenu));
     menu.append(createLoadoutPanel(), levelList, secretGate, missionActions, createPageCounter());
     document.body.replaceChildren(menu);
+    // The next mission has focus, so Enter starts it straight away.
+    (nextMissionButton as HTMLButtonElement | null)?.focus({ preventScroll: true });
 }
 
 function showSecretLevels() {
@@ -7663,7 +7752,29 @@ function createGameShell() {
     gameFooter.className = "game-footer";
     gameFooter.append(statusLabel);
     document.body.append(header, game, gameFooter);
+    // A short title card as the sector opens. It never blocks input.
+    const intro = document.createElement("div");
+    intro.className = "sector-intro";
+    intro.setAttribute("aria-hidden", "true");
+    const introLevel = levels[currentLevel];
+    intro.innerHTML = `<small>${isChristmasLevel(introLevel) ? "WINTER ORBIT" : introLevel.secret ? "SECRET SPACE" : introLevel.prestige ? "PRESTIGE ORBIT" : `SECTOR ${String(currentLevel + 1).padStart(2, "0")}`}</small><b>${escapeMenuText(introLevel.name)}</b>`;
+    intro.addEventListener("animationend", () => intro.remove());
+    globalThis.setTimeout(() => intro.remove(), 2400);
+    game.append(intro);
+    updateWorldScale();
 }
+
+function updateWorldScale() {
+    const frame = document.querySelector<HTMLElement>(".game-frame");
+    const height = frame?.clientHeight ?? 0;
+    worldScale = height > 0 && height < WORLD_VIEW_HEIGHT ? Math.max(.45, height / WORLD_VIEW_HEIGHT) : 1;
+    world.style.height = worldScale === 1 ? "" : `${height / worldScale}px`;
+    world.style.bottom = worldScale === 1 ? "" : "auto";
+    world.style.transformOrigin = worldScale === 1 ? "" : "0 0";
+    if (gameActive) updatePlayerPosition();
+}
+globalThis.addEventListener?.("resize", () => { if (gameActive) updateWorldScale(); });
+globalThis.addEventListener?.("orientationchange", () => { if (gameActive) globalThis.setTimeout(updateWorldScale, 120); });
 
 function createPlayer() {
     const skin = skins[selectedSkin] ?? skins[0];
@@ -7907,6 +8018,20 @@ function createControls() {
     hint.className = "controls-key-hint";
     hint.textContent = `Controls: Left ${shortControlKey(controlBindings.left)} · Right ${shortControlKey(controlBindings.right)} · Jump ${shortControlKey(controlBindings.jump)} · Down ${shortControlKey(controlBindings.down)} · Shoot ${shortControlKey(controlBindings.shoot)} · Restart ${shortControlKey(controlBindings.restart)} · Back ${shortControlKey(controlBindings.back)} · Shield ${getPowerupControlKey("shield")} · Boost ${getPowerupControlKey("boost")} · Rapid Fire ${getPowerupControlKey("rapid")} · Cannon ${getPowerupControlKey("cannon")}`;
     controls.append(hint);
+    // A pressed look for the touch gamepad (touch screens skip :active when
+    // the press is captured).
+    const heldButtons = new Map<number, HTMLElement>();
+    controls.addEventListener("pointerdown", (event) => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>(".control-button");
+        if (!button) return;
+        heldButtons.set(event.pointerId, button);
+        button.classList.add("is-held");
+    });
+    ["pointerup", "pointercancel"].forEach((eventName) => controls.addEventListener(eventName, (event) => {
+        const pointer = event as PointerEvent;
+        heldButtons.get(pointer.pointerId)?.classList.remove("is-held");
+        heldButtons.delete(pointer.pointerId);
+    }));
     document.querySelector(".game-footer")?.append(controls);
 }
 
@@ -8309,7 +8434,8 @@ function updateMouseAim(event: PointerEvent) {
 }
 function getMouseAimWorldPosition() {
     const cameraOffset = secretBossRoomActive ? 0 : Math.max(0, playerX - 180);
-    return { x: mouseAim.x + cameraOffset, y: mouseAim.y };
+    if (secretBossRoomActive) return { x: mouseAim.x, y: mouseAim.y };
+    return { x: mouseAim.x / worldScale + cameraOffset, y: mouseAim.y / worldScale };
 }
 function updateGunAim() {
     const centerX = playerX + playerWidth / 2;
@@ -8321,7 +8447,7 @@ function updateGunAim() {
 }
 function updatePlayerPosition() {
     playerLabel.style.transform = `translate(${playerX}px, ${playerY}px) rotate(${shipFlipped ? 180 : 0}deg)`;
-    world.style.transform = `translateX(${-Math.max(0, playerX - 180)}px)`;
+    world.style.transform = `${worldScale === 1 ? "" : `scale(${worldScale}) `}translateX(${-Math.max(0, playerX - 180)}px)`;
     levelLabel.textContent = `SECTOR 0${currentLevel + 1}`;
     updateGunAim();
 }
