@@ -2558,3 +2558,46 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 @keyframes beacon-breathe { 50% { box-shadow: 0 0 55px #f6c46e, 0 0 90px #ed765766; } }
 #game-world.reduced-effects .player > *, #game-world.reduced-effects .beacon, #game-world.reduced-effects .beacon::after, #game-world.reduced-effects .enemy-art { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .player > *, .beacon, .beacon::after, .enemy-art { animation: none !important; } }
+
+/* ── Trail wake: one flowing streak through the particles ───────────── */
+.trail-wake { position: absolute; z-index: 1; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; opacity: 0; transition: opacity .25s ease-out; }
+.trail-wake:has(+ .trail-particle.trail-active) { opacity: 1; }
+.trail-wake path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.trail-wake-glow { stroke-width: 16; opacity: .35; filter: blur(4px); }
+.trail-wake-core { stroke-width: 4; opacity: .8; }
+.trail-wake:has(+ .trail-particle.trail-active) .trail-wake-glow { animation: trail-wake-shimmer 1.1s ease-in-out infinite; }
+@keyframes trail-wake-shimmer { 50% { opacity: .55; stroke-width: 20; } }
+#game-world.reduced-effects .trail-wake { display: none; }
+@media (prefers-reduced-motion: reduce) { .trail-wake-glow { animation: none !important; } }
+
+/* ── Prestige avatars: moving parts ─────────────────────────────────── */
+.ship-art-inline svg [class] { transform-box: fill-box; transform-origin: center; }
+.ship-art-prestige-comet .comet-tail { transform-origin: 50% 0; animation: comet-tail 0.5s ease-in-out infinite alternate; }
+.ship-art-prestige-comet .comet-star { animation: avatar-twinkle 1.6s ease-in-out infinite; }
+.ship-art-prestige-halo .halo-ring { animation: halo-bob 2s ease-in-out infinite; }
+.ship-art-prestige-halo .halo-core { animation: avatar-glow 1.8s ease-in-out infinite; }
+.ship-art-prestige-nova .nova-burst { animation: nova-spin 6s linear infinite; }
+.ship-art-prestige-nova .nova-gem { animation: avatar-twinkle 1.4s ease-in-out infinite; }
+.ship-avatar-stellar-guard .guard-visor { animation: guard-scan 2.2s ease-in-out infinite; }
+.ship-avatar-quantum-dancer .quantum-orbit { animation: quantum-orbit 3.2s linear infinite; }
+.ship-avatar-cosmic-queen .queen-crown { animation: halo-bob 2.4s ease-in-out infinite; }
+.ship-avatar-cosmic-queen .queen-gem { animation: avatar-glow 1.6s ease-in-out infinite; }
+.ship-avatar-void-knight .knight-visor { animation: knight-visor 1.4s ease-in-out infinite; }
+.ship-avatar-eclipse-oracle .oracle-ring { animation: oracle-ring 4s ease-in-out infinite; }
+.ship-avatar-eclipse-oracle .oracle-eye { animation: oracle-blink 4.5s ease-in-out infinite; }
+.ship-avatar-infinity-pilot .infinity-sign { animation: infinity-flow 1.6s linear infinite; }
+.ship-avatar-stellar-legend .legend-rays { animation: nova-spin 9s linear infinite; }
+.ship-avatar-stellar-legend .legend-core { animation: avatar-glow 1.3s ease-in-out infinite; }
+@keyframes comet-tail { to { scale: .9 1.15; opacity: .8; } }
+@keyframes avatar-twinkle { 50% { scale: .75; opacity: .7; } }
+@keyframes avatar-glow { 50% { scale: 1.15; filter: brightness(1.4); } }
+@keyframes halo-bob { 50% { translate: 0 -3px; } }
+@keyframes nova-spin { to { rotate: 360deg; } }
+@keyframes guard-scan { 50% { scale: .55 1; } }
+@keyframes quantum-orbit { to { rotate: 360deg; } }
+@keyframes knight-visor { 50% { opacity: .45; } }
+@keyframes oracle-ring { 50% { rotate: 14deg; scale: 1.06 1; } }
+@keyframes oracle-blink { 0%, 90%, 100% { scale: 1 1; } 94% { scale: 1 .1; } }
+@keyframes infinity-flow { to { stroke-dashoffset: -40; } }
+#game-world.reduced-effects .ship-art-inline svg *, .reduce-ui-motion .ship-art-inline svg * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ship-art-inline svg * { animation: none !important; } }
