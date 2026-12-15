@@ -2260,3 +2260,82 @@ test("Enter on the home screen starts the first uncleared mission and mission se
     dom.window.close();
   }
 });
+
+test("landing on top of a wall works like a platform and gives the jumps back", async () => {
+  const { dom, document, window, errors } = await createPage();
+  try {
+    await startFirstMission(document);
+    const player = document.querySelector(".player");
+    const readX = () => Number(player.style.transform.match(/translate\((-?[\d.]+)px/)?.[1]);
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const key = (type, code, keyName) => window.dispatchEvent(new window.KeyboardEvent(type, { code, key: keyName }));
+    const pressJump = () => { key("keydown", "Space", " "); key("keyup", "Space", " "); };
+    const floorY = readY();
+    // Walk right until the first (short) wall stops the ship.
+    key("keydown", "ArrowRight", "ArrowRight");
+    const waitUntilStill = async (read, accept, message, timeout) => {
+      const started = Date.now();
+      let last = read();
+      while (Date.now() - started < timeout) {
+        await delay(90);
+        const value = read();
+        if (value === last && accept(value)) return value;
+        last = value;
+      }
+      assert.fail(message);
+    };
+    await waitUntilStill(readX, (x) => x > 200, "The ship never reached the first wall", 5000);
+    key("keyup", "ArrowRight", "ArrowRight");
+    const wallX = readX();
+    // Spend both jumps, then drift over the wall and drop onto it.
+    pressJump();
+    await delay(140);
+    pressJump();
+    await waitFor(() => readY() < floorY - 80, "The double jump did not lift the ship", 1500);
+    key("keydown", "ArrowRight", "ArrowRight");
+    await waitFor(() => readX() > wallX + 30, "The ship could not move over the wall", 1500);
+    key("keyup", "ArrowRight", "ArrowRight");
+    const restY = await waitUntilStill(readY, (y) => y < floorY, "The ship did not come to rest on the wall", 3000);
+    assert.equal(restY, floorY - 23, "The ship should sit flush on the wall top, not hover or sink");
+    // Both jumps were used in the air, so jumping again proves landing restored them.
+    pressJump();
+    await waitFor(() => readY() < restY - 40, "Jumping off the platform did not work", 900);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("spamming jump against a wall never lets the ship fly higher than a double jump", async () => {
+  const { dom, document, window, errors } = await createPage();
+  try {
+    await startFirstMission(document);
+    const player = document.querySelector(".player");
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const key = (type, code, keyName) => window.dispatchEvent(new window.KeyboardEvent(type, { code, key: keyName }));
+    const pressJump = () => { key("keydown", "Space", " "); key("keyup", "Space", " "); };
+    const floorY = readY();
+    // Measure a normal double jump from the floor.
+    let peak = floorY;
+    pressJump();
+    await delay(140);
+    pressJump();
+    for (let tick = 0; tick < 30; tick++) { await delay(50); peak = Math.min(peak, readY()); }
+    await waitFor(() => readY() === floorY, "The ship did not land after the test jump", 3000);
+    const doubleJumpHeight = floorY - peak;
+    // Now push into the walls while hammering jump for a few seconds.
+    let highest = floorY;
+    key("keydown", "ArrowRight", "ArrowRight");
+    for (let press = 0; press < 30; press++) {
+      pressJump();
+      for (let tick = 0; tick < 3; tick++) { await delay(40); highest = Math.min(highest, readY()); }
+    }
+    key("keyup", "ArrowRight", "ArrowRight");
+    // Standing on the short wall (23px up) plus jump timing can add a little
+    // height, but one extra mid-air jump would add about half a double jump.
+    assert.ok(floorY - highest <= doubleJumpHeight + 23 + 60, `Ship climbed ${floorY - highest}px; a double jump is ${doubleJumpHeight}px`);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});

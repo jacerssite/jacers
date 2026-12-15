@@ -8355,19 +8355,23 @@ function startGameLoop(timestamp = performance.now()) {
     const gravityForce = getGravityForce();
     verticalSpeed += (shipFlipped ? -1 : 1) * (inGravity ? gravityForce * 1.55 : gravityForce) * currentFrameScale;
     const nextY = playerY + verticalSpeed * currentFrameScale;
-    // Prevent jumping through tall obstacles from below
+    // Falling onto the top of a wall or block lands the ship on it like a
+    // platform: it sits flush on the top edge and gets its jumps back. Only a
+    // fall from above counts (the hitbox was fully above the top last frame and
+    // the ship is moving down), so touching a wall's side or underside never
+    // restores jumps and cannot be used to fly.
     if (!shipFlipped) {
         const pb = playerBox();
-        const wouldClip = levelObstacles.some((obs) => {
-            if (obs.goalLock || obs.airborne) return false;
-            if (pb.x + pb.width <= obs.x + 2 || pb.x >= obs.x + obs.width - 2) return false;
-            if (pb.y + pb.height <= obs.y && nextY + playerHeight > obs.y && verticalSpeed > 0) {
-                return true;
-            }
-        });
-        if (wouldClip) {
+        const nextHitboxBottom = nextY + playerHitboxInsetY + playerHitboxHeight;
+        const platform = verticalSpeed > 0 ? levelObstacles
+            .filter((obs) => !obs.goalLock && !obs.airborne
+                && pb.x + pb.width > obs.x + 2 && pb.x < obs.x + obs.width - 2
+                && pb.y + pb.height <= obs.y && nextHitboxBottom > obs.y)
+            .sort((first, second) => first.y - second.y)[0] : undefined;
+        if (platform) {
+            playerY = platform.y - playerHitboxInsetY - playerHitboxHeight;
             verticalSpeed = 0;
-            playerY = Math.floor(playerY / 1);
+            jumpCount = 0;
         } else {
             playerY = nextY;
         }
