@@ -2339,6 +2339,40 @@ test("landing on top of a wall works like a platform and gives the jumps back", 
   }
 });
 
+test("jumping into the top of the level stops the ship instead of throwing it to the end of the route", async () => {
+  // Very low gravity lets a double jump reach the invisible ceiling. Touching
+  // it used to push the ship "out the side" of that level-wide strip, which put
+  // it past the finish.
+  const config = { ...DEFAULT_GAME_CONFIG, normal: { ...DEFAULT_GAME_CONFIG.normal, gravityForce: 0.15 } };
+  const { dom, document, window, errors } = await createPage({ "/api/game-config": { config } });
+  try {
+    await startFirstMission(document);
+    const player = document.querySelector(".player");
+    const readX = () => Number(player.style.transform.match(/translate\((-?[\d.]+)px/)?.[1]);
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const key = (type, code, keyName) => window.dispatchEvent(new window.KeyboardEvent(type, { code, key: keyName }));
+    const pressJump = () => { key("keydown", "Space", " "); key("keyup", "Space", " "); };
+    const startX = readX();
+    pressJump();
+    await delay(140);
+    pressJump();
+    let highest = Infinity;
+    let furthest = startX;
+    const started = Date.now();
+    while (Date.now() - started < 3500) {
+      await delay(50);
+      highest = Math.min(highest, readY());
+      furthest = Math.max(furthest, readX());
+    }
+    assert.ok(highest < -40, `The test needs the jump to reach the top of the level (highest y ${highest})`);
+    assert.ok(furthest - startX < 10, `The ship was thrown sideways from x ${startX} to x ${furthest}`);
+    assert.ok(highest > -110, `The ship went through the top of the level (y ${highest})`);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("spamming jump against a wall never lets the ship fly higher than a double jump", async () => {
   const { dom, document, window, errors } = await createPage();
   try {
