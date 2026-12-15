@@ -1,6 +1,7 @@
 // Community levels: player-made routes that staff approve before anyone else
 // can play them. They are played in the sandbox, so they never grant rewards.
-import type { Level, LevelMakerDraft } from "./types";
+import type { Level, LevelMakerDraft, ProfileTitleStyle } from "./types";
+import { createTitleBadge } from "./title-style";
 import { apiRequest } from "./api";
 import { levelToMakerDraft, COMMUNITY_THEMES } from "./level-maker";
 import { createMenuButton, createTextButton, showActionDialog } from "./ui";
@@ -9,6 +10,8 @@ export type CommunityLevelStatus = "draft" | "pending" | "approved" | "rejected"
 export type CommunityLevel = {
     id: string;
     authorName: string;
+    authorTitle?: string;
+    authorTitleStyle?: ProfileTitleStyle | null;
     level: Level;
     status: CommunityLevelStatus;
     plays: number;
@@ -96,6 +99,7 @@ function createLevelCard(entry: CommunityLevel) {
     const byline = document.createElement("p");
     byline.className = "community-level-byline";
     byline.textContent = `by ${entry.authorName}`;
+    if (entry.authorTitle) byline.append(" ", createTitleBadge(entry.authorTitle, entry.authorTitleStyle));
     const briefing = document.createElement("p");
     briefing.className = "community-level-briefing";
     briefing.textContent = entry.level.briefing;

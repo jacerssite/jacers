@@ -606,6 +606,59 @@ async function getProfileTitles(db) {
   return includeRouletteTitles(validateProfileTitles(setting?.value) ?? PROFILE_TITLE_MILESTONES);
 }
 
+// Equipped titles for lists of players (chat, presence, leaderboards,
+// community levels). Titles are only decoration, so a lookup failure returns
+// no titles instead of failing the request. Results are cached briefly so a
+// busy chat or presence poll does not reread every player's progress.
+const PUBLIC_TITLE_CACHE_MS = 60_000;
+const publicTitleCache = new Map();
+async function publicTitlesFor(db, players) {
+  const result = new Map();
+  try {
+    const now = Date.now();
+    const wanted = new Map();
+    for (const player of players) {
+      const id = player?.id === undefined || player?.id === null ? "" : userIdString(player.id);
+      if (!id || !ObjectId.isValid(id) || result.has(id) || wanted.has(id)) continue;
+      const cached = publicTitleCache.get(id);
+      if (cached && cached.expires > now && (player.role === undefined || cached.role === player.role)) result.set(id, cached.value);
+      else wanted.set(id, player.role);
+    }
+    if (!wanted.size) return result;
+    const progress = db.collection("player_progress");
+    if (typeof progress.find !== "function") return result;
+    const objectIds = [...wanted.keys()].map((id) => new ObjectId(id));
+    const unknownRoles = [...wanted].filter(([, role]) => role === undefined).map(([id]) => new ObjectId(id));
+    const usersCollection = db.collection("users");
+    const [rows, profileTitles, roleRows] = await Promise.all([
+      progress.find({ _id: { $in: objectIds } }, { projection: { data: 1 } }).toArray(),
+      getProfileTitles(db),
+      unknownRoles.length && typeof usersCollection.find === "function"
+        ? usersCollection.find({ _id: { $in: unknownRoles } }, { projection: { role: 1 } }).toArray()
+        : Promise.resolve([]),
+    ]);
+    const dataById = new Map(rows.map((row) => [userIdString(row._id), row.data ?? {}]));
+    const roleById = new Map(roleRows.map((row) => [userIdString(row._id), row.role]));
+    for (const [id, knownRole] of wanted) {
+      const role = knownRole ?? roleById.get(id) ?? "player";
+      const profile = publicProfileFromProgress("", role, dataById.get(id) ?? {}, profileTitles);
+      const value = profile.title ? { title: profile.title, titleStyle: profile.titleStyle } : { title: "", titleStyle: null };
+      publicTitleCache.set(id, { value, role, expires: now + PUBLIC_TITLE_CACHE_MS });
+      result.set(id, value);
+    }
+    if (publicTitleCache.size > 5000) {
+      for (const [id, entry] of publicTitleCache) if (entry.expires <= now) publicTitleCache.delete(id);
+    }
+  } catch (error) {
+    console.error("Could not load player titles:", error);
+  }
+  return result;
+}
+function titleFields(titles, id) {
+  const value = titles.get(id === undefined || id === null ? "" : userIdString(id));
+  return value?.title ? { title: value.title, titleStyle: value.titleStyle } : {};
+}
+
 function isValidDateString(value) {
   return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
@@ -1382,8 +1435,10 @@ app.get("/api/presence", async (_req, res, next) => {
       })
       .sort({ usernameNormalized: 1 })
       .toArray();
+    const shown = users.slice(0, 200);
+    const titles = await publicTitlesFor(db, shown.map((user) => ({ id: user._id, role: user.role })));
     res.json({
-      users: users.slice(0, 200).map((user) => ({ id: user._id.toHexString(), username: user.username, role: user.role })),
+      users: shown.map((user) => ({ id: user._id.toHexString(), username: user.username, role: user.role, ...titleFields(titles, user._id) })),
       truncated: users.length > 200,
     });
   } catch (error) {
@@ -2585,7 +2640,7 @@ async function friendRowsForUser(db, userId) {
     if (!other || other.banned || hiddenIds.has(id)) continue;
     const progress = await progressCollection.findOne({ _id: otherId }, { projection: { data: 1 } });
     const profile = publicProfileFromProgress(other.username, other.role, progress?.data ?? {}, profileTitles);
-    const base = { userId: id, username: other.username, role: other.role, title: profile.title, isOnline: !other.appearOffline && active.has(id), unread: 0, createdAt: row.createdAt?.toISOString?.() ?? row.createdAt ?? null };
+    const base = { userId: id, username: other.username, role: other.role, title: profile.title, titleStyle: profile.titleStyle, isOnline: !other.appearOffline && active.has(id), unread: 0, createdAt: row.createdAt?.toISOString?.() ?? row.createdAt ?? null };
     if (row.status === "accepted") {
       const conversation = await db.collection("conversations").findOne({ pairKey: row.pairKey });
       base.unread = Number(conversation?.unread?.[userIdString(userId)]) || 0;
@@ -2813,9 +2868,10 @@ app.get("/api/chat/global", requireUser, async (req, res, next) => {
       ? await db.collection("global_chat_messages").find(filter).sort({ _id: -1 }).limit(limit).toArray()
       : [];
     noStore(res);
+    const titles = await publicTitlesFor(db, messages.map((message) => ({ id: message.senderId, role: message.role })));
     res.json({ messages: messages.reverse().map((message) => ({
       id: userIdString(message._id), conversationId: "global", senderId: userIdString(message.senderId),
-      sender: message.sender, role: message.role, text: message.deletedAt ? "Message deleted" : message.text,
+      sender: message.sender, role: message.role, ...titleFields(titles, message.senderId), text: message.deletedAt ? "Message deleted" : message.text,
       mentions: message.deletedAt ? [] : message.mentions ?? [], replyTo: message.replyTo ?? null,
       reactions: message.deletedAt ? [] : publicChatReactions(message.reactions, req.user.id),
       createdAt: message.createdAt?.toISOString?.() ?? message.createdAt, editedAt: message.editedAt?.toISOString?.() ?? message.editedAt ?? null, deletedAt: message.deletedAt?.toISOString?.() ?? message.deletedAt ?? null,
@@ -4367,7 +4423,8 @@ app.get("/api/community-levels", async (req, res, next) => {
     const sort = req.query.sort === "popular" ? { plays: -1, approvedAt: -1 } : { approvedAt: -1 };
     const documents = await db.collection("community_levels").find({ status: "approved" }).sort(sort).limit(100).toArray();
     const viewerId = await getOptionalUserId(req);
-    res.json({ levels: documents.map((document) => publicCommunityLevel(document, viewerId)) });
+    const titles = await publicTitlesFor(db, documents.map((document) => ({ id: document.authorId })));
+    res.json({ levels: documents.map((document) => ({ ...publicCommunityLevel(document, viewerId), ...(titles.get(userIdString(document.authorId))?.title ? { authorTitle: titles.get(userIdString(document.authorId)).title, authorTitleStyle: titles.get(userIdString(document.authorId)).titleStyle } : {}) })) });
   } catch (error) {
     next(error);
   }
@@ -4564,12 +4621,14 @@ app.get("/api/leaderboard", async (req, res, next) => {
       { $limit: 100 },
       { $project: { _id: 1, userId: 1, username: "$profile.username", role: "$profile.role", levelName: 1, timeMs: 1, abilities: 1, achievedAt: 1 } },
     ]).toArray();
+    const titles = await publicTitlesFor(db, entries.map((entry) => ({ id: entry.userId, role: entry.role })));
     res.json({
       entries: entries.map((entry) => ({
         id: entry._id.toHexString(),
         userId: entry.userId.toHexString(),
         username: entry.username ?? "Unknown pilot",
         role: entry.role,
+        ...titleFields(titles, entry.userId),
         level: entry.levelName,
         timeMs: entry.timeMs,
         abilities: entry.abilities,
@@ -4597,12 +4656,14 @@ app.get("/api/staff/leaderboard", requireStaff, async (req, res, next) => {
       { $limit: 100 },
       { $project: { _id: 1, userId: 1, username: "$profile.username", role: "$profile.role", levelName: 1, timeMs: 1, abilities: 1, achievedAt: 1 } },
     ]).toArray();
+    const titles = await publicTitlesFor(db, entries.map((entry) => ({ id: entry.userId, role: entry.role })));
     res.json({
       entries: entries.map((entry) => ({
         id: entry._id.toHexString(),
         userId: entry.userId.toHexString(),
         username: entry.username ?? "Unknown pilot",
         role: entry.role,
+        ...titleFields(titles, entry.userId),
         level: entry.levelName,
         timeMs: entry.timeMs,
         abilities: entry.abilities,

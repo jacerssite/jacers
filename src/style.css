@@ -2440,3 +2440,12 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 	.maker-palette { position: static; }
 	.maker-palette .maker-palette-button[data-key]::after { display: none; }
 }
+
+/* Equipped titles next to usernames in lists and chat */
+.leaderboard-player-button .pilot-title-badge,
+.home-online-player .pilot-title-badge,
+.chat-message .pilot-title-badge,
+.friends-info .pilot-title-badge,
+.online-player-list .pilot-title-badge,
+.community-level-byline .pilot-title-badge { margin-left: 6px; padding: 1px 5px; font-size: .5rem; line-height: 1.4; box-shadow: none; white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+.friends-info .pilot-title-badge { margin-left: 0; justify-self: start; }

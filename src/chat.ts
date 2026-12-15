@@ -3,6 +3,7 @@ import type { ChatAttachment, ChatConversation, ChatMessage, ChatNotification, F
 import { apiRequest } from "./api";
 import { acceptFriendRequest, blockUser, declineFriendRequest, loadFriends, removeFriend } from "./friends";
 import { showActionDialog } from "./ui";
+import { createTitleBadge } from "./title-style";
 
 type ChatContext = {
     getUser: () => OnlineUser | null;
@@ -282,8 +283,10 @@ export function createChat(context: ChatContext) {
             const bubble = document.createElement("article"); bubble.className = `chat-message ${mine ? "mine" : ""}${message.deletedAt ? " deleted" : ""}`;
             const meta = document.createElement("div"); meta.className = "chat-message-meta";
             const author = document.createElement("button"); author.type = "button"; author.className = "chat-message-author"; author.textContent = message.sender; author.setAttribute("aria-label", `Actions for ${message.sender}`); author.setAttribute("aria-expanded", "false");
+            const authorTitle = message.title && !message.deletedAt ? createTitleBadge(message.title, message.titleStyle) : null;
+            authorTitle?.classList.add("chat-author-title");
             const timestamp = document.createElement("small"); timestamp.textContent = `${ageLabel(message.createdAt)}${message.editedAt ? " · edited" : ""}`;
-            meta.append(author, timestamp);
+            meta.append(author, ...(authorTitle ? [authorTitle] : []), timestamp);
             const text = document.createElement("p"); appendMessageText(text, message);
             bubble.append(meta);
             if (message.replyTo) {

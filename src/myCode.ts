@@ -1,5 +1,5 @@
 // — Vslxped
-import type { Box, Obstacle, Asteroid, Hazard, Enemy, Projectile, PowerupKind, Powerup, LevelKey, Boss, MiniBoss, TrailStyle, AvatarStyle, UnflippedRouteSnapshot, Level, LevelMakerDraft, ControlAction, Rarity, CosmeticGroup, OnlineUser, OnlineLeaderboardEntry, RouletteTier, RouletteWheelPocket, UpdateLogEntry, RouletteReward, OnlineSettings, WorldGameConfig, GameConfig, ProfileTitle, CodeReward, HolidayEventSettings } from "./types";
+import type { Box, Obstacle, Asteroid, Hazard, Enemy, Projectile, PowerupKind, Powerup, LevelKey, Boss, MiniBoss, TrailStyle, AvatarStyle, UnflippedRouteSnapshot, Level, LevelMakerDraft, ControlAction, Rarity, CosmeticGroup, OnlineUser, OnlineLeaderboardEntry, RouletteTier, RouletteWheelPocket, UpdateLogEntry, RouletteReward, OnlineSettings, WorldGameConfig, GameConfig, ProfileTitle, CodeReward, HolidayEventSettings, ListedPlayer } from "./types";
 import { TILE_WIDTH, PORTAL_Y, PORTAL_SIZE, SECRET_LEVEL_COOLDOWN_MS, COOLDOWN_RESET_COST, CEILING_Y, FLOOR_Y, FLIPPED_WORLD_HEIGHT, SECRET_BOSS_HEIGHT, RARITY_ORDER, DEFAULT_GAME_CONFIG, DEFAULT_ROULETTE_TIERS, PROFILE_TITLES, powerupPrices, powerupLabels } from "./game-config";
 import { STARTER_SHIP_COLORS, ROULETTE_SHIP_COLORS, skins, trails, avatars, getCosmeticRarity, getTrailParticleCount, getTrailVisualClass } from "./cosmetics";
 import { levels, normalizeNonPrestigeLevels, normalizePrestigeLevels, refreshBuiltInLevelBriefings } from "./levels";
@@ -2588,7 +2588,7 @@ function createHomeOnlineArea() {
 
     const refresh = async () => {
         try {
-            const response = await apiRequest<{ users: { id: string; username: string; role?: OnlineUser["role"] }[]; truncated: boolean }>("/presence");
+            const response = await apiRequest<{ users: ListedPlayer[]; truncated: boolean }>("/presence");
             if (!area.isConnected) return;
             const players = response.users;
             list.replaceChildren(...players.slice(0, HOME_ONLINE_VISIBLE_LIMIT).map((player) => {
@@ -2600,6 +2600,7 @@ function createHomeOnlineArea() {
                 const name = document.createElement("span");
                 name.textContent = player.username;
                 item.append(dot, name);
+                if (player.title) item.append(createTitleBadge(player.title, player.titleStyle));
                 const roleLabel = player.role ? HOME_ONLINE_ROLE_LABELS[player.role] : undefined;
                 if (roleLabel) {
                     const role = document.createElement("small");

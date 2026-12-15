@@ -97,6 +97,7 @@ export function createLeaderboard(context: LeaderboardContext) {
                     name.className = `online-player-name ${player.role === "owner" ? "online-owner" : player.role === "admin" ? "online-admin" : player.role === "moderator" ? "online-moderator" : player.role === "level-maker" ? "online-level-maker" : player.role === "tester" ? "online-tester" : ""}`;
                     const badge = getRoleBadge(player.role ?? "player");
                     name.textContent = `${player.username}${badge ? ` ${badge}` : ""}`;
+                    if (player.title) name.append(createTitleBadge(player.title, player.titleStyle));
                     onlinePlayers.append(name);
                 });
                 presenceStatus.textContent = response.truncated
@@ -171,6 +172,7 @@ export function createLeaderboard(context: LeaderboardContext) {
             username.classList.add("leaderboard-player-button");
             const badge = getRoleBadge((entry as OnlineLeaderboardEntry & { role?: OnlineUser["role"] }).role ?? "player");
             if (badge) username.append(document.createTextNode(` ${badge}`));
+            if (entry.title) username.append(createTitleBadge(entry.title, entry.titleStyle));
             const playerLevel = document.createElement("span");
             playerLevel.className = "leaderboard-player-level";
             playerLevel.textContent = entry.level;
