@@ -8177,7 +8177,7 @@ function movePlayerHorizontally(distance: number) {
         const step = Math.min(4, remaining) * direction;
         const nextX = Math.max(20, Math.min(levelRightEdge, playerX + step));
         if (nextX === playerX) break;
-        const blocking = levelObstacles.find((obstacle) => intersects(playerBoxAt(nextX), obstacle));
+        const blocking = levelObstacles.find((obstacle) => intersects(playerBoxAt(nextX), solidBox(obstacle)));
         if (blocking) {
             // Stop at the near edge only. Do not push through to the far side,
             // which was the source of the apparent teleport glitch.
@@ -8636,9 +8636,17 @@ function recordKill(kind: "enemy" | "boss") {
     localStorage.setItem(key, String(next));
 }
 function intersects(first: Box, second: Box) { return first.x < second.x + second.width && first.x + first.width > second.x && first.y < second.y + second.height && first.y + first.height > second.y; }
+// The locked ending gate is drawn from the top of the view to the floor, but
+// it blocks the whole column: a high double jump (for example off a tall
+// wall) must not carry the ship over it and past the finish.
+function solidBox(obstacle: Box & { goalLock?: boolean }): Box {
+    if (!obstacle.goalLock) return obstacle;
+    return { x: obstacle.x, y: -10000, width: obstacle.width, height: obstacle.y + obstacle.height + 10000 };
+}
 
 function checkCollisions() {
-    levelObstacles.forEach((obstacle) => {
+    levelObstacles.forEach((original) => {
+        const obstacle = solidBox(original);
         const hitbox = playerBox();
         const previousHitboxTop = previousPlayerY + playerHitboxInsetY;
         const previousHitboxBottom = previousHitboxTop + playerHitboxHeight;
@@ -8657,10 +8665,23 @@ function checkCollisions() {
             else if (verticalSpeed < 0 && wasBelow) playerY = obstacle.y + obstacle.height - playerHitboxInsetY;
             verticalSpeed = 0; jumpCount = 0;
         } else if (horizontal && vertical) {
-            playerX = playerX < obstacle.x
-                ? obstacle.x - playerHitboxInsetX - playerHitboxWidth - 4
-                : obstacle.x + obstacle.width - playerHitboxInsetX + 4;
-            if (obstacle.goalLock) statusLabel.textContent = "ENDING LOCKED — enter a portal chamber to recover the required key.";
+            // Push the ship out of the obstacle the shortest way. Picking a side
+            // by position alone sent a ship that touched the level's invisible
+            // ceiling (a strip as wide as the route) out of its far end, past
+            // the finish. The locked gate always pushes back toward the start:
+            // the ship can never legitimately be on its far side.
+            const pushLeft = hitbox.x + hitbox.width - obstacle.x;
+            const pushRight = obstacle.x + obstacle.width - hitbox.x;
+            const pushDown = obstacle.y + obstacle.height - hitbox.y;
+            if (!original.goalLock && !shipFlipped && pushDown < Math.min(pushLeft, pushRight)) {
+                playerY = obstacle.y + obstacle.height - playerHitboxInsetY;
+                verticalSpeed = Math.max(0, verticalSpeed);
+            } else {
+                playerX = original.goalLock || pushLeft <= pushRight
+                    ? obstacle.x - playerHitboxInsetX - playerHitboxWidth - 4
+                    : obstacle.x + obstacle.width - playerHitboxInsetX + 4;
+            }
+            if (original.goalLock) statusLabel.textContent = "ENDING LOCKED — enter a portal chamber to recover the required key.";
             updatePlayerPosition();
         }
     });
