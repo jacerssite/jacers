@@ -4409,6 +4409,11 @@ const NAMED_CONTROL_KEYS: Record<string, string> = {
     shiftleft: "Left Shift", shiftright: "Right Shift", controlleft: "Left Ctrl", controlright: "Right Ctrl",
     altleft: "Left Alt", altright: "Right Alt",
 };
+/** For one-line hints: "←" instead of "← Left" so "Left ←" doesn't repeat itself. */
+function shortControlKey(code: string) {
+    const name = formatControlBinding(code);
+    return /^[←→↑↓] /.test(name) ? name.charAt(0) : name;
+}
 function formatControlBinding(code: string) {
     if (code === "space") return "Space";
     if (NAMED_CONTROL_KEYS[code]) return NAMED_CONTROL_KEYS[code];
@@ -7900,7 +7905,7 @@ function createControls() {
     controls.append(createDirectionalHoldButton("left", "←"), createPressButton("jump", "↑", jump), createPressButton("down", "↓", moveDown), createDirectionalHoldButton("right", "→"), createHoldButton("shoot", "✦", shoot), createButton("restart", "↻", () => startGame(currentLevel)), createButton("exit", "Exit", showLevelMenu));
     const hint = document.createElement("small");
     hint.className = "controls-key-hint";
-    hint.textContent = `Controls: Left ${formatControlBinding(controlBindings.left)} · Right ${formatControlBinding(controlBindings.right)} · Jump ${formatControlBinding(controlBindings.jump)} · Down ${formatControlBinding(controlBindings.down)} · Shoot ${formatControlBinding(controlBindings.shoot)} · Restart ${formatControlBinding(controlBindings.restart)} · Back ${formatControlBinding(controlBindings.back)} · Shield ${getPowerupControlKey("shield")} · Boost ${getPowerupControlKey("boost")} · Rapid Fire ${getPowerupControlKey("rapid")} · Cannon ${getPowerupControlKey("cannon")}`;
+    hint.textContent = `Controls: Left ${shortControlKey(controlBindings.left)} · Right ${shortControlKey(controlBindings.right)} · Jump ${shortControlKey(controlBindings.jump)} · Down ${shortControlKey(controlBindings.down)} · Shoot ${shortControlKey(controlBindings.shoot)} · Restart ${shortControlKey(controlBindings.restart)} · Back ${shortControlKey(controlBindings.back)} · Shield ${getPowerupControlKey("shield")} · Boost ${getPowerupControlKey("boost")} · Rapid Fire ${getPowerupControlKey("rapid")} · Cannon ${getPowerupControlKey("cannon")}`;
     controls.append(hint);
     document.querySelector(".game-footer")?.append(controls);
 }

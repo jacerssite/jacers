@@ -2197,3 +2197,9 @@ main.menu-screen { animation: page-fade-in .28s ease-out both; }
 .credits-screen .credits-list { animation: rise-in .42s cubic-bezier(.2, .8, .2, 1) .12s both; }
 .reduce-ui-motion .credits-screen .credits-list { animation: none; }
 @media (prefers-reduced-motion: reduce) { .credits-screen .credits-list { animation: none; } .credits-screen .credits-list b { transition: none; } }
+
+/* In-game top bar: keep the stats clear of the title, keep power-up names on one line */
+.hud { flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 6px; margin-left: 18px; }
+.hud .powerup-hud { flex-wrap: wrap; justify-content: flex-end; }
+.hud-power { white-space: nowrap; transition: border-color .15s ease, color .15s ease, transform .15s ease; }
+.hud-power:active:not(:disabled) { transform: scale(.95); }
