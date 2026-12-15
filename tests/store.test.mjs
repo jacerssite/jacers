@@ -150,6 +150,17 @@ test("store purchases go through Stripe Checkout and are granted once, only afte
     const other = await makeUser("Other_Pilot");
     const owner = await makeUser("Store_Owner", "owner");
 
+    // Until the owner turns STORE_ENABLED on, the store is hidden from
+    // everyone, owners included, and nobody can start a checkout.
+    delete process.env.STORE_ENABLED;
+    for (const cookie of [undefined, buyer.cookie, owner.cookie]) {
+      const off = await call("store/products", { cookie });
+      assert.equal(off.body.enabled, false, JSON.stringify(off));
+      assert.deepEqual(off.body.products, []);
+    }
+    assert.equal((await call("store/checkout", { method: "POST", cookie: owner.cookie, body: { productId: "asteroid-pouch" } })).status, 503, "Even owners cannot buy while the store is off");
+    process.env.STORE_ENABLED = "true";
+
     // In test mode the store is hidden from players and guests; only owners
     // can see it and run test purchases.
     for (const cookie of [undefined, buyer.cookie]) {
@@ -222,5 +233,6 @@ test("store purchases go through Stripe Checkout and are granted once, only afte
     MongoClient.prototype.connect = originalConnect;
     MongoClient.prototype.db = originalDb;
     MongoClient.prototype.startSession = originalStartSession;
+    delete process.env.STORE_ENABLED;
   }
 });

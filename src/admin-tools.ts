@@ -832,7 +832,7 @@ export async function renderAdminUpdateLog(container: HTMLElement, entriesFromSe
 }
 
 
-type StoreAdminStatus = { enabled: boolean; mode: "test" | "live"; webhook: { configured: boolean; source?: string; url?: string | null }; paidPurchases: number };
+type StoreAdminStatus = { enabled: boolean; launched?: boolean; mode: "test" | "live"; webhook: { configured: boolean; source?: string; url?: string | null }; paidPurchases: number };
 
 /** Owner view of the Stripe store: mode, paid purchases, and webhook backup setup. */
 export async function renderAdminStore(container: HTMLElement) {
@@ -844,6 +844,7 @@ export async function renderAdminStore(container: HTMLElement) {
         const detail = document.createElement("dd"); detail.textContent = value;
         summary.append(term, detail);
     };
+    row("Store", status.launched ? "On" : "Off for everyone (set STORE_ENABLED=true in Vercel to turn it on)");
     row("Stripe", status.enabled ? "Connected" : "Not connected");
     row("Mode", status.mode === "live" ? "LIVE: real payments" : "TEST: no real money");
     row("Paid purchases", String(status.paidPurchases));

@@ -5328,10 +5328,15 @@ const storeCheckoutLimiter = rateLimit({
 function stripeKeyIsTest(key) {
   return key.startsWith("sk_test_") || key.startsWith("rk_test_");
 }
-// While Stripe is still in test mode the store stays hidden from players:
-// only owner accounts can see it and run test purchases. It opens for
-// everyone on its own as soon as a live key is set.
+// The real-money store is off for everyone, owners included, until the
+// owner sets STORE_ENABLED=true in the project's environment. Once it is
+// on: in Stripe test mode only owners see it (for test purchases); with a
+// live key it opens for every player.
+function storeLaunched() {
+  return process.env.STORE_ENABLED?.trim().toLowerCase() === "true";
+}
 function storeOpenFor(user) {
+  if (!storeLaunched()) return false;
   const key = stripeSecretKey();
   if (!key) return false;
   if (!stripeKeyIsTest(key)) return true;
@@ -5489,6 +5494,7 @@ app.get("/api/admin/store", requireOwner, async (_req, res, next) => {
     const purchases = db.collection("store_purchases");
     res.json({
       enabled: Boolean(getStripe()),
+      launched: storeLaunched(),
       mode: stripeMode(),
       webhook: webhook ? { configured: true, source: webhook.source, url: webhook.url ?? null } : { configured: false },
       paidPurchases: await purchases.countDocuments({ status: "paid" }),

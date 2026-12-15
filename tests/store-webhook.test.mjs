@@ -182,6 +182,8 @@ test("owners set up the Stripe webhook from the Control Center without ever seei
     const live = await call("admin/store", { cookie: owner.cookie });
     assert.equal(live.body.mode, "live");
     assert.equal(live.body.webhook.configured, false, "Live mode needs its own webhook");
+    assert.equal((await call("store/products")).body.enabled, false, "The store stays off until STORE_ENABLED is set");
+    process.env.STORE_ENABLED = "true";
     assert.equal((await call("store/products")).body.enabled, true, "The store opens for players with the live key");
     assert.equal((await call("store/webhook", { method: "POST", body: event, headers: { "stripe-signature": "valid-signature" } })).status, 503);
     await call("admin/store/webhook", { method: "POST", cookie: owner.cookie, body: {} });
@@ -192,6 +194,7 @@ test("owners set up the Stripe webhook from the Control Center without ever seei
     assert.equal(signedWith.at(-1), "whsec_live_env_secret");
   } finally {
     delete process.env.STRIPE_LIVE_SECRET_KEY;
+    delete process.env.STORE_ENABLED;
     delete process.env.STRIPE_LIVE_WEBHOOK_SECRET;
     delete process.env.STRIPE_WEBHOOK_SECRET;
     if (server) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

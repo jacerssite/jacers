@@ -2197,3 +2197,146 @@ main.menu-screen { animation: page-fade-in .28s ease-out both; }
 .credits-screen .credits-list { animation: rise-in .42s cubic-bezier(.2, .8, .2, 1) .12s both; }
 .reduce-ui-motion .credits-screen .credits-list { animation: none; }
 @media (prefers-reduced-motion: reduce) { .credits-screen .credits-list { animation: none; } .credits-screen .credits-list b { transition: none; } }
+
+/* In-game top bar: keep the stats clear of the title, keep power-up names on one line */
+.hud { flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 6px; margin-left: 18px; }
+.hud .powerup-hud { flex-wrap: wrap; justify-content: flex-end; }
+.hud-power { white-space: nowrap; transition: border-color .15s ease, color .15s ease, transform .15s ease; }
+.hud-power:active:not(:disabled) { transform: scale(.95); }
+
+/* ── Play next mission ─────────────────────────────────────────────── */
+.menu-actions .play-row { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.menu-actions .play-row > * { animation: none; }
+.menu-actions .play-row .menu-primary { grid-column: auto; }
+.play-next-button { display: grid; place-content: center; gap: 2px; min-height: 62px; }
+.play-next-button b { font-size: 1.15rem; letter-spacing: .5px; }
+.play-next-button small { font: 500 .66rem 'DM Mono', monospace; letter-spacing: .4px; opacity: .78; }
+.play-next-button { position: relative; overflow: hidden; }
+.play-next-button::after { position: absolute; inset: 0; content: ''; background: linear-gradient(105deg, transparent 35%, #fff6 50%, transparent 65%); transform: translateX(-120%); animation: play-shine 3.2s ease-in-out 1s infinite; pointer-events: none; }
+.all-missions-button { min-width: 0; padding-inline: 16px; color: #f3f5e9; background: transparent; }
+.all-missions-button:hover, .all-missions-button:focus-visible { border-color: #ed7657; }
+@keyframes play-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
+
+.level-button.next-mission { border-color: #6ecbff; box-shadow: 0 0 0 3px #6ecbff44, 0 0 22px #6ecbff55; }
+.level-next-tag { margin-left: 8px; padding: 1px 6px; border-radius: 999px; color: #101b2b; background: #6ecbff; font: 700 .58rem 'DM Mono', monospace; font-style: normal; letter-spacing: .8px; vertical-align: middle; }
+.level-list .level-button { animation: rise-in .38s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--row-index, 0) * 35ms); }
+
+/* ── How to play ───────────────────────────────────────────────────── */
+.tutorial-overlay { position: fixed; z-index: 200; inset: 0; display: grid; place-items: center; padding: 16px; background: #08121fcc; backdrop-filter: blur(3px); animation: page-fade-in .22s ease-out both; }
+.tutorial-card { display: grid; justify-items: center; gap: 10px; width: min(400px, 100%); padding: 24px 22px 18px; border: 1px solid #f6c46e66; border-radius: 14px; text-align: center; background: linear-gradient(160deg, #1c4054, #101b2b 70%); box-shadow: 0 24px 70px #000a, 0 0 0 4px #f6c46e14; }
+.tutorial-card .eyebrow { margin: 0; }
+.tutorial-icon { display: grid; place-items: center; width: 74px; height: 74px; border: 2px solid #f6c46e; border-radius: 50%; color: #f6c46e; background: radial-gradient(circle, #294b5b, #101b2b 72%); box-shadow: 0 0 26px #f6c46e44; font-size: 2.2rem; }
+.tutorial-card h2 { margin: 4px 0 0; color: #eef5d8; font-size: 1.45rem; }
+.tutorial-text { min-height: 4.8em; margin: 0; color: #c4d1bd; font-size: .95rem; line-height: 1.6; }
+.tutorial-dots { display: flex; gap: 6px; }
+.tutorial-dots span { width: 7px; height: 7px; border-radius: 50%; background: #385267; transition: width .25s ease, background-color .25s ease; }
+.tutorial-dots span.active { width: 20px; border-radius: 4px; background: #f6c46e; }
+.tutorial-actions { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; width: 100%; margin-top: 6px; }
+.tutorial-skip { justify-self: start; }
+.tutorial-next { min-width: 120px; }
+.tutorial-step-in .tutorial-icon { animation: tutorial-pop .4s cubic-bezier(.2, 1.4, .4, 1) both; }
+.tutorial-step-in h2, .tutorial-step-in .tutorial-text { animation: rise-in .32s cubic-bezier(.2, .8, .2, 1) both; }
+.tutorial-card { animation: tutorial-card-in .3s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes tutorial-pop { from { opacity: 0; transform: scale(.6) rotate(-12deg); } to { opacity: 1; transform: none; } }
+@keyframes tutorial-card-in { from { opacity: 0; transform: translateY(16px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* ── Sector title card and smoother screen changes ─────────────────── */
+.sector-intro { position: absolute; z-index: 30; top: 50%; left: 50%; display: grid; justify-items: center; gap: 4px; padding: 12px 26px; border-block: 1px solid #f6c46e88; text-align: center; white-space: nowrap; background: linear-gradient(90deg, transparent, #101b2bdd 18%, #101b2bdd 82%, transparent); pointer-events: none; transform: translate(-50%, -50%); animation: sector-intro 1.9s cubic-bezier(.2, .8, .2, 1) both; }
+.sector-intro small { color: #f6c46e; font: .68rem 'DM Mono', monospace; letter-spacing: 3px; }
+.sector-intro b { color: #eef5d8; font-size: clamp(1.2rem, 4vw, 2rem); letter-spacing: -.5px; }
+@keyframes sector-intro { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.92); } 18%, 70% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -62%) scale(1); } }
+
+main.menu-screen { animation: page-fade-in .34s cubic-bezier(.25, .8, .25, 1) both; }
+body > header, body > .game-frame, body > .game-footer { animation: page-fade-in .3s ease-out both; }
+body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) both; }
+.win-screen { animation: page-fade-in .32s ease-out both; }
+.win-screen > * { animation: rise-in .42s cubic-bezier(.2, .8, .2, 1) both; }
+.win-screen > :nth-child(2) { animation-delay: .05s; } .win-screen > :nth-child(3) { animation-delay: .1s; } .win-screen > :nth-child(n + 4) { animation-delay: .15s; }
+.menu-button, .control-button, .text-button, .level-button { transition: transform .18s cubic-bezier(.2, .8, .2, 1), background-color .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease, opacity .18s ease; }
+.menu-button:active:not(:disabled), .level-button:active:not(:disabled) { transform: translateY(0) scale(.97); }
+@keyframes game-frame-in { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+
+.reduce-ui-motion .tutorial-overlay, .reduce-ui-motion .tutorial-card, .reduce-ui-motion .tutorial-card *, .reduce-ui-motion .level-list .level-button,
+.reduce-ui-motion body > header, .reduce-ui-motion body > .game-frame, .reduce-ui-motion body > .game-footer, .reduce-ui-motion .win-screen, .reduce-ui-motion .win-screen > *,
+.reduce-ui-motion .play-next-button::after { animation: none !important; }
+.reduce-ui-motion .sector-intro { animation-duration: .01s !important; }
+@media (prefers-reduced-motion: reduce) {
+	.tutorial-overlay, .tutorial-card, .tutorial-card *, .level-list .level-button, body > header, body > .game-frame, body > .game-footer, .win-screen, .win-screen > *, .play-next-button::after { animation: none !important; }
+	.sector-intro { animation-duration: .01s !important; }
+}
+
+/* ── Phones: smaller menus ─────────────────────────────────────────── */
+@media (max-width: 600px) {
+	.menu-screen, .win-screen { padding: 64px 14px 96px; }
+	.menu-screen h1, .win-screen h1 { font-size: clamp(2.4rem, 13vw, 3.6rem); letter-spacing: -1px; }
+	.menu-copy { margin: 12px 0 18px; font-size: .86rem; line-height: 1.5; }
+	.eyebrow { font-size: .6rem; letter-spacing: 1.5px; }
+	.brand-mark { font-size: .7rem; }
+	.menu-button { min-width: 0; padding: 11px 14px; font-size: .82rem; }
+	.menu-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(340px, 100%); }
+	.play-next-button { min-height: 54px; }
+	.play-next-button b { font-size: 1.02rem; }
+	.home-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; width: min(340px, 100%); font-size: .7rem; }
+	.home-stats > * { min-width: 0; }
+	.secondary-actions { gap: 10px 14px; }
+	.text-button { font-size: .72rem; }
+	.level-list { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; }
+	.level-button { min-width: 0; width: 100%; padding: 10px 12px; }
+	.level-button small { font-size: .66rem; }
+	.tutorial-card { padding: 20px 16px 14px; }
+	.tutorial-icon { width: 60px; height: 60px; font-size: 1.8rem; }
+	.tutorial-card h2 { font-size: 1.2rem; }
+	.tutorial-text { font-size: .86rem; }
+}
+
+/* ── Phones and tablets in a game: a compact HUD and a gamepad ─────── */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 560px) {
+	body:has(.game-frame) { overflow-x: hidden; }
+	body:has(.game-frame) header { flex-direction: row; align-items: center; gap: 8px; width: calc(100% - 16px); padding: max(8px, env(safe-area-inset-top)) 0 6px; }
+	body:has(.game-frame) header > div:first-child { display: none; }
+	body:has(.game-frame) .hud { flex: 1; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; margin: 0; font-size: .62rem; }
+	body:has(.game-frame) .area-hud, body:has(.game-frame) .asteroid-currency { display: none; }
+	body:has(.game-frame) .powerup-hud { order: 3; width: 100%; justify-content: flex-start; gap: 4px; }
+	body:has(.game-frame) .hud-power { min-height: 30px; padding: 4px 7px; font-size: .56rem; }
+	body > .game-frame { width: calc(100% - 16px); min-height: 0; border-radius: 10px; }
+	body > .game-footer { width: calc(100% - 16px); gap: 6px; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
+	.game-footer .status { min-height: 1.4em; font-size: .62rem; text-align: center; }
+	.controls-key-hint { display: none; }
+	.controls { display: grid; grid-template-columns: 66px 66px minmax(8px, 1fr) 54px 58px 74px; grid-template-rows: auto auto; grid-template-areas: ". . . restart exit exit" "left right . down shoot jump"; align-items: end; gap: 10px 8px; width: 100%; max-width: none; user-select: none; -webkit-user-select: none; }
+	.control-button { width: auto; height: 62px; border-radius: 16px; border-color: #f3f5e955; background: linear-gradient(#1d4a5ecc, #102c42e6); box-shadow: 0 4px 0 #08121f, inset 0 1px 0 #ffffff22; font-size: 1.5rem; touch-action: none; -webkit-tap-highlight-color: transparent; }
+	.control-button:active, .control-button.is-held { transform: translateY(3px); box-shadow: 0 1px 0 #08121f, inset 0 0 14px #6ecbff55; border-color: #6ecbff; color: #6ecbff; }
+	.control-button:hover { transform: none; }
+	.control-button.left { grid-area: left; }
+	.control-button.right { grid-area: right; }
+	.control-button.down { grid-area: down; height: 54px; border-radius: 50%; font-size: 1.2rem; }
+	.control-button.shoot { grid-area: shoot; height: 58px; border-radius: 50%; color: #f6c46e; }
+	.control-button.jump { grid-area: jump; height: 74px; border-radius: 50%; border-color: #f6c46e; color: #101b2b; background: radial-gradient(circle at 35% 30%, #ffe2a6, #f6c46e 60%, #c98d2b); box-shadow: 0 5px 0 #6b4a17, 0 0 18px #f6c46e55; }
+	.control-button.jump:active, .control-button.jump.is-held { color: #101b2b; box-shadow: 0 1px 0 #6b4a17, 0 0 24px #f6c46e99; }
+	.control-button.restart { grid-area: restart; height: 34px; border-radius: 999px; font-size: 1rem; }
+	.control-button.exit { grid-area: exit; width: auto; height: 34px; border-radius: 999px; font-size: .7rem; letter-spacing: .5px; }
+}
+
+/* Portrait phones: let the game take most of the height above the gamepad. */
+@media (max-width: 760px) and (orientation: portrait) {
+	/* Wider than tall, so the scaled world shows more of the route ahead. */
+	body > .game-frame { height: clamp(220px, min(calc(100dvh - 300px), 78vw), 460px); }
+}
+
+/* Landscape phones: a full-height game in the middle with the gamepad in the
+   side gutters, so the buttons never cover the ship. */
+@media (pointer: coarse) and (max-height: 560px) and (orientation: landscape) {
+	body:has(.game-frame) { overflow: hidden; }
+	body:has(.game-frame) header { position: fixed; z-index: 40; top: 0; left: 50%; width: calc(100% - 340px); padding: max(4px, env(safe-area-inset-top)) 0 0; pointer-events: none; transform: translateX(-50%); }
+	body:has(.game-frame) .hud { pointer-events: auto; padding: 4px 8px; border-radius: 0 0 10px 10px; background: #101b2bcc; }
+	body > .game-frame { width: calc(100% - 330px); height: 100dvh; margin: 0 auto; border-block: 0; border-radius: 0; }
+	body > .game-footer { position: fixed; z-index: 40; inset: auto 0 0 0; width: 100%; padding: 0 max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); pointer-events: none; }
+	.game-footer .status { position: fixed; top: 64px; left: 50%; width: calc(100% - 360px); padding: 3px 8px; border-radius: 6px; background: #101b2b99; transform: translateX(-50%); }
+	.controls { grid-template-columns: 66px 66px 1fr 70px 70px; grid-template-areas: ". . . down shoot" "left right . jump jump"; gap: 12px 10px; pointer-events: none; }
+	.control-button { pointer-events: auto; }
+	.control-button.jump { justify-self: center; width: 78px; height: 78px; }
+	.control-button.down, .control-button.shoot { width: 58px; justify-self: center; }
+	.control-button.left, .control-button.right { height: 72px; }
+	.control-button.restart, .control-button.exit { position: fixed; top: max(10px, env(safe-area-inset-top)); width: 48px; }
+	.control-button.restart { left: max(12px, env(safe-area-inset-left)); }
+	.control-button.exit { left: max(68px, calc(env(safe-area-inset-left) + 68px)); width: 70px; }
+}
