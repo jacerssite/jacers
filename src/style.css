@@ -187,8 +187,8 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .goal-lock b { font-size: 1.45rem; filter: drop-shadow(0 0 10px #f6c46e); }
 .crystal { position: absolute; z-index: 4; display: grid; place-items: center; width: 34px; height: 34px; border: 2px solid #f3f5e9; border-radius: 50%; color: #143746; background: #a7e0bc; box-shadow: 0 0 24px #a7e0bc; font-size: 1.5rem; animation: float 1.8s ease-in-out infinite; }
 .crystal.collected { opacity: 0; transform: scale(2); transition: .25s; }
-.enemy { position: absolute; z-index: 4; width: 48px; height: 48px; border: 3px solid #f6c46e; border-radius: 50% 50% 8px 8px; background: #6d3548; box-shadow: 0 0 0 7px #ed765733, inset 0 0 0 8px #ed765744; }
-.enemy::after { position: absolute; top: 15px; left: 15px; width: 12px; height: 12px; content: ''; border-radius: 50%; background: #f6c46e; box-shadow: 0 0 14px #f6c46e; }
+.enemy:not(.maker-cell) { position: absolute; z-index: 4; width: 48px; height: 48px; border: 3px solid #f6c46e; border-radius: 50% 50% 8px 8px; background: #6d3548; box-shadow: 0 0 0 7px #ed765733, inset 0 0 0 8px #ed765744; }
+.enemy:not(.maker-cell)::after { position: absolute; top: 15px; left: 15px; width: 12px; height: 12px; content: ''; border-radius: 50%; background: #f6c46e; box-shadow: 0 0 14px #f6c46e; }
 .enemy.defeated { opacity: 0; transform: scale(.65) rotate(180deg); transition: .28s ease-out; }
 .projectile { position: absolute; z-index: 6; width: 16px; height: 16px; border: 2px solid #f3f5e9; border-radius: 50%; background: #ed7657; box-shadow: 0 0 18px #ed7657; }
 .player-projectile { position: absolute; z-index: 6; width: 24px; height: 8px; border: 2px solid #fff3bd; border-radius: 10px; background: #f6c46e; box-shadow: 0 0 18px #f6c46e; }
@@ -214,7 +214,7 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .boss.hit { filter: brightness(2.2); transform: scale(1.08); }
 .boss.defeated { opacity: 0; transform: scale(2) rotate(30deg); transition: .7s ease-out; }
 .boss-hud { color: #f58bff; }
-.powerup { position: absolute; z-index: 5; display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #a7e0bc; border-radius: 50%; color: #101b2b; background: #a7e0bc; box-shadow: 0 0 24px #a7e0bc; font: 700 1.4rem 'DM Mono', monospace; animation: powerup-pulse 1.2s ease-in-out infinite; }
+.powerup:not(.maker-cell) { position: absolute; z-index: 5; display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid #a7e0bc; border-radius: 50%; color: #101b2b; background: #a7e0bc; box-shadow: 0 0 24px #a7e0bc; font: 700 1.4rem 'DM Mono', monospace; animation: powerup-pulse 1.2s ease-in-out infinite; }
 .powerup.shield { color: #101b2b; background: #6ecbff; border-color: #d9f5ff; box-shadow: 0 0 24px #6ecbff; }
 .powerup.rapid { color: #101b2b; background: #f6c46e; border-color: #fff3bd; box-shadow: 0 0 24px #f6c46e; }
 .powerup.cannon { color: #101b2b; background: #ed7657; border-color: #fff3bd; box-shadow: 0 0 24px #ed7657; }
@@ -2449,3 +2449,112 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 .online-player-list .pilot-title-badge,
 .community-level-byline .pilot-title-badge { margin-left: 6px; padding: 1px 5px; font-size: .5rem; line-height: 1.4; box-shadow: none; white-space: nowrap; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
 .friends-info .pilot-title-badge { margin-left: 0; justify-self: start; }
+
+/* ── Enemy art (src/enemy-art.ts) ───────────────────────────────────── */
+.has-enemy-art { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+.has-enemy-art::after, .boss.has-enemy-art::before { display: none !important; }
+.enemy-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 0 5px var(--art-glow)) drop-shadow(0 3px 3px #050b14aa); }
+.enemy-art * { vector-effect: non-scaling-stroke; }
+.enemy-art .art-hull { fill: var(--art-hull); stroke: var(--art-trim); stroke-width: 2.5; stroke-linejoin: round; }
+.enemy-art .art-plate, .enemy-art .art-pauldron, .enemy-art .art-limb { fill: var(--art-armor); stroke: var(--art-trim); stroke-width: 2; stroke-linejoin: round; }
+.enemy-art .art-trim, .enemy-art .art-horn, .enemy-art .art-crown, .enemy-art .art-gem { fill: var(--art-trim); stroke: none; }
+.enemy-art .art-trim-line, .enemy-art .art-crest { fill: none; stroke: var(--art-trim); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
+.enemy-art .art-shine { fill: none; stroke: #ffffff; stroke-width: 2; stroke-linecap: round; opacity: .32; }
+.enemy-art .art-visor, .enemy-art .art-hood { fill: #07050d; stroke: var(--art-trim); stroke-width: 1.5; }
+.enemy-art .art-eye { fill: var(--art-eye); stroke: none; }
+.enemy-art .art-eye-line { fill: none; stroke: var(--art-eye); stroke-width: 3; stroke-linecap: round; }
+.enemy-art .art-bolt, .enemy-art .art-beacon { fill: var(--art-trim); }
+.enemy-art .art-thrust { fill: var(--art-glow); opacity: .55; }
+.enemy-art .art-eye, .enemy-art .art-eye-line, .enemy-art .art-beacon, .enemy-art .art-core, .enemy-art .art-shard, .enemy-art .art-halo { filter: drop-shadow(0 0 3px var(--art-eye)); }
+
+/* Sentry: a dome drone with a scanning eye */
+.enemy.has-enemy-art { --art-hull: #5a2b40; --art-armor: #7d3a4f; --art-trim: #f6c46e; --art-eye: #ffdf72; --art-glow: #ed7657; }
+.sentry-art .art-eye { animation: sentry-scan 2.4s ease-in-out infinite, sentry-blink 4.2s ease-in-out infinite; }
+.sentry-art .art-beacon { animation: art-blink 1.2s steps(2) infinite; }
+/* Flipped routes use a darker, violet sentry */
+#game-world.flipped-route .enemy.has-enemy-art, .enemy.has-enemy-art.dark-sentry { --art-hull: #241c40; --art-armor: #362a5e; --art-trim: #b991ff; --art-eye: #f58bff; --art-glow: #8b7dff; }
+@keyframes sentry-scan { 0%, 100% { transform: translateX(-7px); } 50% { transform: translateX(7px); } }
+@keyframes art-blink { 50% { opacity: .2; } }
+
+/* Dark Knight: a horned helm with a glowing T visor */
+.mini-boss.has-enemy-art { --art-hull: #221b3b; --art-armor: #33295a; --art-trim: #f6c46e; --art-eye: #6ecbff; --art-glow: #f58bff; }
+.knight-art .art-horn { fill: #b991ff; }
+.knight-art .art-gem { fill: #f58bff; }
+.knight-art .art-crest { stroke: #f58bff; stroke-width: 3; opacity: 1; }
+.knight-art .art-eye-drop { stroke-width: 2; opacity: .7; }
+.knight-art .art-eye { animation: art-glow-pulse 1.6s ease-in-out infinite; }
+
+/* Titan: a crowned colossus with a reactor core */
+.boss.has-enemy-art:not(.void-warden) { --art-hull: #33274d; --art-armor: #4a3a6e; --art-trim: #f58bff; --art-eye: #ffdf72; --art-glow: #f58bff; }
+.titan-art .art-crown { fill: #f6c46e; stroke: #ffdf72; stroke-width: 1.5; stroke-linejoin: round; }
+.titan-art .art-fist { fill: var(--art-hull); stroke: #f6c46e; stroke-width: 3; }
+.titan-art .art-trim-line { stroke: #b991ff; }
+.titan-art .art-ring { fill: #f58bff2e; stroke: #f58bff; stroke-width: 3; animation: art-glow-pulse 2.2s ease-in-out infinite; }
+.titan-art .art-core { fill: #ed7657; stroke: #ffdf72; stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: titan-core 1.4s ease-in-out infinite; }
+.titan-art .art-core-heart { fill: #fff3bd; }
+@keyframes titan-core { 50% { transform: scale(1.1); fill: #ff9a6b; } }
+@keyframes art-glow-pulse { 50% { opacity: .55; } }
+
+/* Void Warden: a hooded sentinel under a halo */
+.boss.void-warden.has-enemy-art { height: 120px; --art-hull: #0e1832; --art-armor: #162547; --art-trim: #6ecbff; --art-eye: #dff7ff; --art-glow: #6ecbff; }
+.warden-art .art-hull { stroke-width: 2.5; }
+.warden-art .art-pupil { fill: #0e1832; }
+.warden-art .art-halo { fill: none; stroke: #6ecbff; stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: warden-halo 3s ease-in-out infinite; }
+.warden-art .art-shard { fill: #6ecbff; animation: warden-shard 2.4s ease-in-out infinite; }
+.warden-art .art-eye { stroke: #6ecbff; stroke-width: 2.5; }
+@keyframes warden-halo { 50% { transform: scaleX(.86) translateY(-3px); opacity: .7; } }
+@keyframes warden-shard { 50% { transform: translateY(-8px); } }
+
+#game-world.reduced-effects .enemy-art, .reduce-ui-motion .enemy-art { filter: none; }
+#game-world.reduced-effects .enemy-art *, .reduce-ui-motion .enemy-art * { animation: none !important; filter: none !important; }
+@media (prefers-reduced-motion: reduce) { .enemy-art * { animation: none !important; } }
+
+/* ── Ship finish: light from the top-left, shade below, a living flame ── */
+.player.ship-classic, .player.ship-dart, .player.ship-ring, .player.ship-blade, .preview-ship {
+	background: radial-gradient(circle at 32% 22%, #ffffff66 0 9%, transparent 34%), linear-gradient(172deg, transparent 48%, #06111c55), var(--ship-color, #ed7657);
+}
+.ship-window, .preview-ship span { background: radial-gradient(circle at 34% 30%, #ffffffd9 0 16%, transparent 34%), linear-gradient(180deg, #a9e6d8, #5fae9c); }
+.ship-flame, .preview-ship i { background: linear-gradient(180deg, #fff3bd, #f6c46e 45%, #ed7657); transform-origin: top center; animation: ship-flame-flicker .16s steps(2) infinite alternate; }
+@keyframes ship-flame-flicker { to { scale: 1 .7; } }
+#game-world.reduced-effects .ship-flame, .reduce-ui-motion .ship-flame, .reduce-ui-motion .preview-ship i { animation: none; }
+@media (prefers-reduced-motion: reduce) { .ship-flame, .preview-ship i { animation: none; } }
+
+/* ── Living motion: enemies idle, breathe and blink ─────────────────── */
+.enemy-art g, .enemy-art path, .enemy-art circle, .enemy-art ellipse, .enemy-art rect { transform-box: fill-box; transform-origin: center; }
+/* Sentry: hovers on its thruster and blinks now and then */
+.sentry-art { animation: sentry-hover 1.7s ease-in-out infinite; }
+.sentry-art .art-thrust { animation: sentry-thrust 1.7s ease-in-out infinite; }
+.sentry-art .art-visor { animation: sentry-blink 4.2s ease-in-out infinite; }
+@keyframes sentry-hover { 50% { translate: 0 -3px; } }
+@keyframes sentry-thrust { 50% { scale: .7 1; opacity: .3; } }
+@keyframes sentry-blink { 0%, 92%, 100% { scale: 1 1; } 95% { scale: 1 .15; } }
+/* Dark Knight: breathes, pauldrons rise and fall, helm turns slightly */
+.knight-art { transform-origin: 50% 90%; animation: knight-sway 3.2s ease-in-out infinite; }
+.knight-art .knight-pauldron-left { animation: knight-breathe 2.4s ease-in-out infinite; }
+.knight-art .knight-pauldron-right { animation: knight-breathe 2.4s ease-in-out infinite .2s; }
+@keyframes knight-sway { 0%, 100% { rotate: -3deg; } 50% { rotate: 3deg; } }
+@keyframes knight-breathe { 50% { translate: 0 -2.5px; } }
+/* Titan: heavy arms swing, the head bobs, the eyes flare */
+.titan-art .titan-arm-left { transform-origin: 90% 0; animation: titan-arm 2.6s ease-in-out infinite; }
+.titan-art .titan-arm-right { transform-origin: 10% 0; animation: titan-arm-right 2.6s ease-in-out infinite; }
+.titan-art .titan-head { animation: titan-head 2.6s ease-in-out infinite; }
+.titan-art .art-eye-line { animation: titan-eyes 3.4s ease-in-out infinite; }
+@keyframes titan-arm { 0%, 100% { rotate: 4deg; } 50% { rotate: -6deg; } }
+@keyframes titan-arm-right { 0%, 100% { rotate: -4deg; } 50% { rotate: 6deg; } }
+@keyframes titan-head { 50% { translate: 0 2px; } }
+@keyframes titan-eyes { 0%, 80%, 100% { opacity: 1; } 86% { opacity: .2; } 90% { opacity: 1; } }
+/* Void Warden: the cloak ripples, the eye opens and closes */
+.warden-art { animation: warden-drift 3.6s ease-in-out infinite; }
+.warden-art .art-hull { transform-origin: 50% 0; animation: warden-cloak 2.8s ease-in-out infinite; }
+.warden-art .art-eye, .warden-art .art-pupil { animation: warden-eye 5s ease-in-out infinite; }
+@keyframes warden-drift { 50% { translate: 0 -6px; } }
+@keyframes warden-cloak { 0%, 100% { transform: skewX(-3deg); } 50% { transform: skewX(3deg); } }
+@keyframes warden-eye { 0%, 88%, 100% { scale: 1 1; } 92% { scale: 1 .1; } }
+/* The ship floats gently even when still; the beacon breathes light */
+.player > .ship-art-inline, .player > .ship-art-image, .player > .ship-css-art, .player > .ship-window { animation: ship-idle 2.2s ease-in-out infinite; }
+@keyframes ship-idle { 50% { translate: 0 -1.5px; } }
+.beacon { animation: beacon-breathe 1.8s ease-in-out infinite; }
+.beacon::after { animation: beacon-breathe 1.8s ease-in-out infinite reverse; }
+@keyframes beacon-breathe { 50% { box-shadow: 0 0 55px #f6c46e, 0 0 90px #ed765766; } }
+#game-world.reduced-effects .player > *, #game-world.reduced-effects .beacon, #game-world.reduced-effects .beacon::after, #game-world.reduced-effects .enemy-art { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .player > *, .beacon, .beacon::after, .enemy-art { animation: none !important; } }

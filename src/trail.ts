@@ -21,6 +21,8 @@ export function drawTrailParticles(
         // geometry. Keep it invisible so the visible tail starts just behind
         // the ship instead of drawing a spinning shape over the hull.
         element.style.opacity = index === 0 ? "0" : `${Math.max(0.1, 1 - index * 0.2)}`;
+        // Taper the tail: each particle a little smaller than the one before.
+        element.style.scale = index === 0 ? "" : `${Math.max(0.5, 1 - index * 0.06)}`;
     });
 }
 
