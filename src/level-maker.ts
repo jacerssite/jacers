@@ -2,7 +2,8 @@
 import type { CommunityLevelTheme, FlippedRoute, Level, LevelMakerDraft, PowerupKind } from "./types";
 import { levels } from "./levels";
 import { apiRequest } from "./api";
-import { createMenuButton, createTextButton } from "./ui";
+import { createMenuButton, createTextButton, showActionDialog } from "./ui";
+import { deleteMakerDraft, describeDraftAge, draftHasContent, listMakerDrafts, newMakerDraftId, saveMakerDraft } from "./maker-drafts";
 
 type LevelMakerContext = {
     powerupLabels: Record<PowerupKind, string>;
@@ -91,6 +92,8 @@ export function createLevelMaker(context: LevelMakerContext) {
         const menu = document.createElement("main"); menu.className = `menu-screen maker-screen${community ? " community-maker" : ""}`;
         let communityId = draft?.communityId;
         let theme: CommunityLevelTheme = draft?.theme ?? "deep-space";
+        const draftScope = community ? "community" : "workshop";
+        const localDraftId = draft?.localDraftId ?? newMakerDraftId();
         const editingBuiltIn = !community && draft?.sourceLevelIndex !== undefined && !draft.customId;
         const sourceLevel = draft?.sourceLevelIndex !== undefined
             ? levels[draft.sourceLevelIndex]
@@ -128,10 +131,57 @@ export function createLevelMaker(context: LevelMakerContext) {
                 themeSelect.append(option);
             });
             themeSelect.value = theme;
-            themeSelect.addEventListener("change", () => { theme = themeSelect.value as CommunityLevelTheme; menu.dataset.levelTheme = theme; });
+            themeSelect.addEventListener("change", () => { theme = themeSelect.value as CommunityLevelTheme; menu.dataset.levelTheme = theme; scheduleAutosave(); });
             menu.dataset.levelTheme = theme;
             details.append(themeSelect);
         }
+        // Drafts on this device: open one to keep building, or delete it.
+        const draftsPanel = document.createElement("details");
+        draftsPanel.className = "maker-drafts";
+        const renderDraftsPanel = () => {
+            const saved = listMakerDrafts(draftScope);
+            const summary = document.createElement("summary");
+            summary.textContent = `Your drafts (${saved.length})`;
+            const list = document.createElement("div");
+            list.className = "maker-drafts-list";
+            if (!saved.length) {
+                const empty = document.createElement("p");
+                empty.className = "maker-drafts-empty";
+                empty.textContent = "No drafts yet. Everything you build here saves automatically on this device.";
+                list.append(empty);
+            }
+            saved.forEach((entry) => {
+                const row = document.createElement("div");
+                row.className = `maker-draft-row${entry.id === localDraftId ? " current" : ""}`;
+                const info = document.createElement("span");
+                const title = document.createElement("b");
+                title.textContent = entry.draft.name.trim() || "Untitled level";
+                const meta = document.createElement("small");
+                const placed = entry.draft.tiles.filter((tile) => tile !== "empty").length;
+                meta.textContent = `${entry.id === localDraftId ? "Open now · " : ""}${placed} object${placed === 1 ? "" : "s"} · ${entry.draft.length ?? 26} columns · saved ${describeDraftAge(entry.savedAt)}`;
+                info.append(title, meta);
+                const open = createTextButton("Open", () => showLevelMaker(entry.draft));
+                open.setAttribute("aria-label", `Open draft ${title.textContent}`);
+                open.disabled = entry.id === localDraftId;
+                const remove = createTextButton("Delete", async () => {
+                    const dialog = await showActionDialog({ title: "Delete this draft?", description: `Delete the draft “${title.textContent}” from this device? This cannot be undone.`, confirmLabel: "Delete draft", danger: true });
+                    if (!dialog.confirmed) return;
+                    deleteMakerDraft(draftScope, entry.id);
+                    if (entry.id === localDraftId) { showLevelMaker(); return; }
+                    renderDraftsPanel();
+                });
+                remove.classList.add("danger");
+                remove.setAttribute("aria-label", `Delete draft ${title.textContent}`);
+                row.append(info, open, remove);
+                list.append(row);
+            });
+            const fresh = createTextButton("+ New empty level", () => showLevelMaker());
+            fresh.classList.add("maker-new-draft");
+            list.append(fresh);
+            draftsPanel.replaceChildren(summary, list);
+        };
+        renderDraftsPanel();
+        draftsPanel.addEventListener("toggle", () => { if (draftsPanel.open) renderDraftsPanel(); });
         const lengthControl = document.createElement("section");
         lengthControl.className = "maker-length-control";
         const lengthHeading = document.createElement("b");
@@ -303,6 +353,12 @@ export function createLevelMaker(context: LevelMakerContext) {
             button.replaceChildren(icon, text);
             group?.append(button);
         });
+        // Number keys pick the first ten tools, shown as a small badge.
+        const shortcutTools = [...palette.querySelectorAll<HTMLButtonElement>("button[data-tile]")].filter((button) => button.dataset.tile !== "exitKey").slice(0, 10);
+        shortcutTools.forEach((button, index) => {
+            button.dataset.key = String((index + 1) % 10);
+            button.title = `${button.title} (${(index + 1) % 10})`;
+        });
         const createCells = (target: HTMLElement, initial: string[] = [], prefix: string) => Array.from({ length: gridColumns * 6 }, (_, index) => {
             const cell = document.createElement("button");
             cell.type = "button";
@@ -371,6 +427,40 @@ export function createLevelMaker(context: LevelMakerContext) {
         cells = createCells(grid, draft?.tiles, "Normal");
         flippedCells = createCells(flippedGrid, draft?.flippedTiles, "Flipped");
         gridViewport.append(ruler, grid, flippedGrid);
+        // A whole-route overview under the timeline. Each column shows its most
+        // important object; click anywhere to jump the timeline there.
+        const overview = document.createElement("div");
+        overview.className = "maker-overview";
+        overview.setAttribute("role", "img");
+        const overviewWindow = document.createElement("span");
+        overviewWindow.className = "maker-overview-window";
+        const overviewPriority = ["titan", "miniBoss", "enemy", "spike", "gravity", "portal", "wall", "block", "exitKey", "special", "asteroid"];
+        function renderOverview() {
+            const columns: HTMLElement[] = [];
+            for (let column = 0; column < routeLength; column++) {
+                const kinds = new Set<string>();
+                for (let row = 0; row < 6; row++) kinds.add(cells[row * gridColumns + column]?.dataset.kind ?? "empty");
+                const top = overviewPriority.find((kind) => kinds.has(kind)) ?? ([...kinds].find((kind) => kind.startsWith("powerup")) ? "powerup" : "empty");
+                const mark = document.createElement("i");
+                mark.className = column >= routeLength - 2 ? "finish" : top;
+                columns.push(mark);
+            }
+            overview.replaceChildren(...columns, overviewWindow);
+            overview.setAttribute("aria-label", `Route overview, ${routeLength} columns`);
+            updateOverviewWindow();
+        }
+        function updateOverviewWindow() {
+            const total = gridViewport.scrollWidth || 1;
+            overviewWindow.style.left = `${(gridViewport.scrollLeft / total) * 100}%`;
+            overviewWindow.style.width = `${Math.min(100, (gridViewport.clientWidth / total) * 100)}%`;
+        }
+        gridViewport.addEventListener("scroll", updateOverviewWindow, { passive: true });
+        overview.addEventListener("click", (event) => {
+            const bounds = overview.getBoundingClientRect();
+            if (!bounds.width) return;
+            const ratio = (event.clientX - bounds.left) / bounds.width;
+            gridViewport.scrollLeft = Math.max(0, ratio * gridViewport.scrollWidth - gridViewport.clientWidth / 2);
+        });
         const updateRouteLength = (nextLength: number) => {
             routeLength = Math.max(8, Math.min(maxRouteLength, Math.round(nextLength)));
             if (routeLength > gridColumns) {
@@ -401,8 +491,8 @@ export function createLevelMaker(context: LevelMakerContext) {
                 }
             });
         };
-        lengthRange.addEventListener("input", () => updateRouteLength(Number(lengthRange.value)));
-        lengthNumber.addEventListener("change", () => updateRouteLength(Number(lengthNumber.value)));
+        lengthRange.addEventListener("input", () => { updateRouteLength(Number(lengthRange.value)); scheduleAutosave(); });
+        lengthNumber.addEventListener("change", () => { updateRouteLength(Number(lengthNumber.value)); scheduleAutosave(); });
         lengthNumber.addEventListener("input", () => {
             if (lengthNumber.value) updateRouteLength(Number(lengthNumber.value));
         });
@@ -428,7 +518,30 @@ export function createLevelMaker(context: LevelMakerContext) {
             communityId,
             theme,
             clearedSignature: draft?.clearedSignature,
+            localDraftId,
         });
+        // Autosave: every change is written to this device shortly after it
+        // happens. The first render only loads, so it does not count.
+        const draftStatus = document.createElement("small");
+        draftStatus.className = "maker-draft-status";
+        draftStatus.setAttribute("role", "status");
+        let autosaveReady = false;
+        let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+        const saveLocalDraft = (announce: boolean) => {
+            clearTimeout(autosaveTimer);
+            const current = currentDraft();
+            if (!draftHasContent(current) && !announce) return;
+            const ok = saveMakerDraft(draftScope, localDraftId, current);
+            draftStatus.textContent = ok ? (announce ? "Draft saved on this device." : "All changes saved on this device.") : "This device is out of space for drafts. Delete an old draft.";
+            if (draftsPanel.open || announce) renderDraftsPanel();
+            else draftsPanel.querySelector("summary")!.textContent = `Your drafts (${listMakerDrafts(draftScope).length})`;
+        };
+        function scheduleAutosave() {
+            if (!autosaveReady) return;
+            clearTimeout(autosaveTimer);
+            draftStatus.textContent = "Saving…";
+            autosaveTimer = setTimeout(() => { if (menu.isConnected) saveLocalDraft(false); }, 600);
+        }
         const updatePaletteForArea = () => {
             const inFlippedArea = !flippedGrid.hidden;
             const flippedTiles = new Set(["empty", "wall", "spike", "gravity", "enemy", "exitKey", ...Object.keys(powerupTileKinds)]);
@@ -477,7 +590,8 @@ export function createLevelMaker(context: LevelMakerContext) {
             }));
             if (submitButton) submitButton.disabled = !items.every(([done]) => done);
         };
-        nameInput.addEventListener("input", updateChecklist);
+        nameInput.addEventListener("input", () => { updateChecklist(); scheduleAutosave(); });
+        briefingInput.addEventListener("input", scheduleAutosave);
         const updateFlippedTab = () => {
             updateChecklist();
             prestigeRequirementLabel.hidden = Boolean(community) || !prestigeRouteInput.checked;
@@ -485,6 +599,8 @@ export function createLevelMaker(context: LevelMakerContext) {
             flippedTab.hidden = !canBuildFlippedArea;
             areaState.textContent = prestigeRouteInput.checked ? (canBuildFlippedArea ? "PRESTIGE / main route + flipped route" : "PRESTIGE / place a gravity field to enable the flipped route") : "NORMAL / main route only";
             if (flippedTab.hidden) showMainGrid();
+            renderOverview();
+            scheduleAutosave();
         };
         prestigeRouteInput.addEventListener("change", updateFlippedTab);
         const activeCells = () => flippedGrid.hidden ? cells : flippedCells;
@@ -531,6 +647,12 @@ export function createLevelMaker(context: LevelMakerContext) {
             else if ((event.ctrlKey || event.metaKey) && key === "y") { event.preventDefault(); redoStep(); }
             else if (!event.ctrlKey && !event.metaKey && !event.altKey && key === "b") setBuildMode();
             else if (!event.ctrlKey && !event.metaKey && !event.altKey && key === "e") setDeleteMode();
+            else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[0-9]$/.test(key)) {
+                const tool = shortcutTools[(Number(key) + 9) % 10];
+                if (tool && !tool.disabled) { event.preventDefault(); tool.click(); }
+            }
+            else if (!event.ctrlKey && !event.metaKey && !event.altKey && key === "p") { event.preventDefault(); playtest.click(); }
+            else if ((event.ctrlKey || event.metaKey) && key === "s") { event.preventDefault(); saveLocalDraft(true); }
         };
         document.addEventListener("keydown", onKeyDown);
         const templates = document.createElement("section");
@@ -633,6 +755,7 @@ export function createLevelMaker(context: LevelMakerContext) {
         const playtest = createMenuButton("Playtest draft", () => {
             const level = collectLevel();
             if (!level) return;
+            saveLocalDraft(false);
             const draftSnapshot = currentDraft();
             const playtestSignature = signature();
             // A playtest is an exact preview of the editor grid. Do not carry
@@ -660,6 +783,7 @@ export function createLevelMaker(context: LevelMakerContext) {
                 }
                 try {
                     await saveBuiltInLevel(draft.sourceLevelIndex, level);
+                    deleteMakerDraft(draftScope, localDraftId);
                     configurePortalDistribution();
                     showLevelMenu();
                 } catch (error) {
@@ -681,6 +805,7 @@ export function createLevelMaker(context: LevelMakerContext) {
                     else levels.push(savedLevel);
                 } else levels.push(savedLevel);
                 localStorage.setItem("orbit-global-level-cache", JSON.stringify(levels.filter((item) => item.customId && !item.localOnly)));
+                deleteMakerDraft(draftScope, localDraftId);
                 configurePortalDistribution();
                 showLevelMenu();
             } catch (error) {
@@ -690,6 +815,10 @@ export function createLevelMaker(context: LevelMakerContext) {
 
         });
         toolbar.append(areaState, normalTab, flippedTab);
+        const localSave = createMenuButton("Save draft", () => saveLocalDraft(true));
+        localSave.classList.add("maker-save-draft");
+        localSave.title = "Save on this device (Ctrl+S). Unfinished levels are fine.";
+        playtest.title = "Playtest (P)";
         if (community) {
             const saveCommunityLevel = async (alsoSubmit: boolean) => {
                 const level = collectLevel();
@@ -702,28 +831,38 @@ export function createLevelMaker(context: LevelMakerContext) {
                     communityId = await community.save(levelData, communityId);
                     if (alsoSubmit) {
                         await community.submit(communityId);
+                        deleteMakerDraft(draftScope, localDraftId);
                         community.back();
                         return;
                     }
-                    saveStatus.textContent = "Draft saved. Only you can see it until staff approve it.";
+                    saveLocalDraft(false);
+                    saveStatus.textContent = "Saved to your account. Only you can see it until staff approve it.";
                 } catch (error) {
                     saveStatus.textContent = error instanceof Error ? error.message : "Could not save your level.";
                 }
                 communitySave.disabled = false;
                 updateChecklist();
             };
-            const communitySave = createMenuButton("Save draft", () => void saveCommunityLevel(false));
+            const communitySave = createMenuButton("Save to account", () => void saveCommunityLevel(false));
+            communitySave.title = "Upload this level to your account (needs a name and 3 obstacles)";
             submitButton = createMenuButton("Submit for review", () => void saveCommunityLevel(true));
             const actions = document.createElement("div");
             actions.className = "maker-actions";
-            actions.append(playtest, communitySave, submitButton);
+            actions.append(playtest, localSave, communitySave, submitButton);
             updateFlippedTab();
-            menu.append(details, lengthControl, templates, toolbar, gridViewport, stats, palette, checklist, actions, saveStatus, createTextButton("Back to community levels", () => community.back()));
+            menu.append(draftsPanel, details, lengthControl, templates, toolbar, palette, gridViewport, overview, stats, checklist, actions, draftStatus, saveStatus, createTextButton("Back to community levels", () => community.back()));
         } else {
             updateFlippedTab();
-            menu.append(details, lengthControl, templates, toolbar, gridViewport, stats, palette, checklist, playtest, save, saveStatus, createTextButton("Back to control center", () => showTesterPanel()));
+            const actions = document.createElement("div");
+            actions.className = "maker-actions";
+            actions.append(playtest, localSave, save);
+            menu.append(draftsPanel, details, lengthControl, templates, toolbar, palette, gridViewport, overview, stats, checklist, actions, draftStatus, saveStatus, createTextButton("Back to control center", () => showTesterPanel()));
         }
         document.body.replaceChildren(menu);
+        updateOverviewWindow();
+        autosaveReady = true;
+        // A draft opened from the list (or after a playtest) is already saved.
+        if (draft?.localDraftId) draftStatus.textContent = "All changes saved on this device.";
     }
 
 

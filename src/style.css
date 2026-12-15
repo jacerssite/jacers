@@ -2390,3 +2390,53 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 	.community-level-actions .menu-button { width: 100%; padding: 11px 14px; }
 	.community-level-actions:has(> :nth-child(3)) { display: flex; }
 }
+
+/* ── Level editor: drafts, object bar, timeline and overview ───────── */
+.maker-drafts { width: min(1100px, 96vw); margin: 10px 0 4px; border: 1px solid #385267; border-radius: 8px; background: #101b2bcc; text-align: left; }
+.maker-drafts > summary { padding: 10px 14px; color: #f6c46e; font: .7rem 'DM Mono', monospace; letter-spacing: .8px; text-transform: uppercase; cursor: pointer; }
+.maker-drafts[open] > summary { border-bottom: 1px solid #385267; }
+.maker-drafts-list { display: grid; gap: 6px; padding: 10px; }
+.maker-drafts-empty { margin: 0; color: #99b3a6; font: .66rem/1.5 'DM Mono', monospace; }
+.maker-draft-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid #38526788; border-radius: 6px; background: #143746aa; }
+.maker-draft-row.current { border-color: #6ecbff; }
+.maker-draft-row span { display: grid; gap: 2px; min-width: 0; }
+.maker-draft-row b { overflow: hidden; color: #f3f5e9; font-size: .9rem; text-overflow: ellipsis; white-space: nowrap; }
+.maker-draft-row small { color: #99b3a6; font: .58rem 'DM Mono', monospace; }
+.maker-draft-row .danger { color: #ed7657; }
+.maker-new-draft { justify-self: start; margin-top: 2px; color: #6ecbff; }
+.maker-draft-status { min-height: 1.2em; margin-top: 6px; color: #a7e0bc; font: .62rem 'DM Mono', monospace; }
+.maker-actions .maker-save-draft { color: #f3f5e9; background: transparent; }
+.maker-actions .maker-save-draft:hover, .maker-actions .maker-save-draft:focus-visible { background: #ed7657; }
+
+/* The object bar sits right above the timeline, each tool with its key. */
+.maker-palette { position: sticky; z-index: 5; top: 0; margin: 0; border-radius: 8px 8px 0 0; backdrop-filter: blur(4px); }
+.maker-palette .maker-palette-button { position: relative; }
+.maker-palette .maker-palette-button[data-key]::after { position: absolute; top: 3px; right: 4px; content: attr(data-key); color: #99b3a6; font: .52rem 'DM Mono', monospace; }
+.maker-palette .maker-palette-button.selected { transform: translateY(-2px); }
+.maker-palette .maker-palette-button:disabled { opacity: .35; cursor: not-allowed; }
+
+/* Timeline: a clear start column and a striped finish. */
+.maker-grid-viewport { margin-top: 0; border-radius: 0 0 8px 8px; }
+.maker-cell.empty { border-color: #38526766; background: #1b334255; }
+.maker-cell:not(:disabled):hover { z-index: 1; outline: 2px solid #f6c46e; outline-offset: -1px; }
+.maker-grid .maker-cell-disabled { opacity: .7; border-color: #f3f5e933; background: repeating-conic-gradient(#f3f5e926 0 25%, #101b2b 0 50%) 0 0 / 12px 12px; }
+.maker-grid > .maker-cell:nth-child(1) { box-shadow: inset 3px 0 0 #a7e0bc; }
+
+.maker-overview { position: relative; display: flex; gap: 1px; width: min(1100px, 96vw); height: 16px; margin: 8px 0 2px; overflow: hidden; border: 1px solid #385267; border-radius: 4px; background: #0b1622; cursor: pointer; }
+.maker-overview i { flex: 1 1 0; min-width: 1px; background: #1b3342; }
+.maker-overview i.wall, .maker-overview i.block { background: #9aa486; }
+.maker-overview i.spike, .maker-overview i.enemy { background: #ed7657; }
+.maker-overview i.gravity { background: #8b7dff; }
+.maker-overview i.miniBoss, .maker-overview i.titan { background: #f58bff; }
+.maker-overview i.portal { background: #6ecbff; }
+.maker-overview i.asteroid, .maker-overview i.special, .maker-overview i.exitKey { background: #f6c46e; }
+.maker-overview i.powerup { background: #a7e0bc; }
+.maker-overview i.finish { background: repeating-linear-gradient(90deg, #f3f5e9 0 2px, #101b2b 2px 4px); }
+.maker-overview-window { position: absolute; top: 0; bottom: 0; border: 2px solid #f6c46e; border-radius: 3px; background: #f6c46e1a; pointer-events: none; transition: left .12s ease-out; }
+
+@media (max-width: 600px) {
+	.maker-draft-row { grid-template-columns: minmax(0, 1fr) auto; }
+	.maker-draft-row span { grid-column: 1 / -1; }
+	.maker-palette { position: static; }
+	.maker-palette .maker-palette-button[data-key]::after { display: none; }
+}
