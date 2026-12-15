@@ -6,6 +6,7 @@ import { levels, normalizeNonPrestigeLevels, normalizePrestigeLevels, refreshBui
 import { ApiError, apiRequest, setApiLocalOnlyMode } from "./api";
 import { createDiscordLink, createMenuButton, createPasswordField, createTextButton, showActionDialog } from "./ui";
 import { createShipArtMarkup, createCssShipArtMarkup } from "./ship-art";
+import { decorateEnemy } from "./enemy-art";
 import { drawTrailParticles } from "./trail";
 import { createLevelMaker } from "./level-maker";
 import { renderAdminCommunityLevelReviews, renderCommunityLevels, type CommunityLevel } from "./community-levels";
@@ -7850,8 +7851,8 @@ function createWorldObjects() {
         world.append(element);
     });
     levelHazards.forEach((hazard) => { const element = document.createElement("div"); element.className = `hazard ${hazard.kind}`; element.style.left = `${hazard.x}px`; element.style.top = `${hazard.y}px`; element.style.width = `${hazard.width}px`; element.style.height = `${hazard.height}px`; if (hazard.kind === "gravity") element.style.setProperty("--gravity-well-scale", String(getGravityWellSettings().visualScale)); element.setAttribute("aria-label", hazard.kind === "spikes" ? "Spike hazard" : "Gravity zone"); world.append(element); });
-    levelEnemies.forEach((enemy) => { const element = document.createElement("div"); element.className = `enemy${enemy.defeated ? " defeated" : ""}`; element.style.left = `${enemy.x}px`; element.style.top = `${enemy.y}px`; world.append(element); });
-    levelMiniBosses.forEach((miniBoss) => { const element = document.createElement("div"); element.className = `mini-boss dark-knight${miniBoss.defeated ? " defeated" : ""}`; element.setAttribute("aria-label", "Dark Knight guardian"); element.style.left = `${miniBoss.x}px`; element.style.top = `${miniBoss.y}px`; world.append(element); });
+    levelEnemies.forEach((enemy) => { const element = document.createElement("div"); element.className = `enemy${enemy.defeated ? " defeated" : ""}`; decorateEnemy(element, "sentry"); element.style.left = `${enemy.x}px`; element.style.top = `${enemy.y}px`; world.append(element); });
+    levelMiniBosses.forEach((miniBoss) => { const element = document.createElement("div"); element.className = `mini-boss dark-knight${miniBoss.defeated ? " defeated" : ""}`; decorateEnemy(element, "darkKnight"); element.setAttribute("aria-label", "Dark Knight guardian"); element.style.left = `${miniBoss.x}px`; element.style.top = `${miniBoss.y}px`; world.append(element); });
     levelPowerups.forEach((powerup) => { const element = document.createElement("div"); element.className = `powerup ${powerup.kind}`; element.textContent = powerup.kind === "shield" ? "◇" : powerup.kind === "rapid" ? "ϟ" : powerup.kind === "cannon" ? "✦" : "»"; element.style.left = `${powerup.x}px`; element.style.top = `${powerup.y}px`; element.setAttribute("aria-label", `${powerup.kind} powerup`); world.append(element); });
 createLevelKeyObject();
     if (inFlippedRoute && !flippedRouteKeyCollected) { const routeKey = document.createElement("div"); routeKey.className = "level-key flipped-route-key"; routeKey.textContent = "⚿"; routeKey.style.left = `${140 + Math.min(levels[currentLevel].length - 2, Math.max(2, levels[currentLevel].flippedRoute?.key ?? levels[currentLevel].length - 3)) * TILE_WIDTH}px`; routeKey.style.top = `${flippedRouteKeyY}px`; routeKey.setAttribute("aria-label", "Flipped planet exit key"); world.append(routeKey); }
@@ -7972,6 +7973,7 @@ function startPortalTransit(target: number, secretId?: string) {
     secretBoss = { x: bossX, y: secretRoomFloorY - SECRET_BOSS_HEIGHT, health: 12, maxHealth: 12, defeated: false, attackTimer: 0 };
     const bossElement = document.createElement("div");
     bossElement.className = "boss secret-boss void-warden";
+    decorateEnemy(bossElement, "voidWarden");
     bossElement.style.left = `${secretBoss.x}px`;
     bossElement.style.top = `${secretBoss.y}px`;
     room.append(bossElement);
@@ -8450,8 +8452,13 @@ function updateGunAim() {
     const gun = playerLabel.querySelector<HTMLElement>(".ship-gun");
     if (gun) gun.style.transform = `rotate(${angle - (shipFlipped ? Math.PI : 0)}rad)`;
 }
+let shipTilt = 0;
 function updatePlayerPosition() {
-    playerLabel.style.transform = `translate(${playerX}px, ${playerY}px) rotate(${shipFlipped ? 180 : 0}deg)`;
+    // Lean with the climb and the fall, eased so the ship banks smoothly.
+    const targetTilt = gameActive && !portalTravelInProgress && !reducedEffects ? Math.max(-10, Math.min(10, verticalSpeed * 0.7)) : 0;
+    shipTilt += (targetTilt - shipTilt) * 0.25;
+    if (Math.abs(shipTilt) < 0.05) shipTilt = 0;
+    playerLabel.style.transform = `translate(${playerX}px, ${playerY}px) rotate(${shipFlipped ? 180 : 0}deg)${shipTilt ? ` rotate(${shipTilt.toFixed(2)}deg)` : ""}`;
     world.style.transform = `${worldScale === 1 ? "" : `scale(${worldScale}) `}translateX(${-Math.max(0, playerX - 180)}px)`;
     levelLabel.textContent = `SECTOR 0${currentLevel + 1}`;
     updateGunAim();
@@ -8724,6 +8731,7 @@ if (portalTravelInProgress) return;
         if (boss && !document.querySelector(".boss")) {
             const element = document.createElement("div"); 
             element.className = "boss"; 
+            decorateEnemy(element, "titan");
             element.style.left = `${boss.x}px`; 
             element.style.top = `${boss.y}px`; 
             world.append(element);

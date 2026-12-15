@@ -2373,6 +2373,25 @@ test("jumping into the top of the level stops the ship instead of throwing it to
   }
 });
 
+test("sentries are drawn with their vector art and keep their hitbox size", async () => {
+  const { dom, document, errors } = await createPage();
+  try {
+    await startFirstMission(document);
+    const sentries = [...document.querySelectorAll("#game-world .enemy")];
+    assert.ok(sentries.length > 0, "The first mission has sentries");
+    sentries.forEach((sentry) => {
+      assert.ok(sentry.classList.contains("has-enemy-art"));
+      const art = sentry.querySelector(":scope > svg.enemy-art.sentry-art");
+      assert.ok(art, "Each sentry carries its drawing");
+      assert.equal(art.getAttribute("viewBox"), "0 0 48 48", "The drawing matches the 48px sentry hitbox");
+      assert.equal(sentry.querySelectorAll(".enemy-art").length, 1, "The drawing is added once");
+    });
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("spamming jump against a wall never lets the ship fly higher than a double jump", async () => {
   const { dom, document, window, errors } = await createPage();
   try {
