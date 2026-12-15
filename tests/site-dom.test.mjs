@@ -2057,13 +2057,13 @@ test("players build a community level with templates and save it as a draft", as
     const theme = document.querySelector('[aria-label="Level theme"]');
     theme.value = "frost";
     theme.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
-    clickButton(document, "Save draft");
+    clickButton(document, "Save to account");
     await waitFor(() => saved, "Draft was not saved");
     assert.equal(saved.name, "Comet Alley");
     assert.equal(saved.theme, "frost");
     assert.deepEqual(saved.asteroids, []);
     assert.ok(saved.walls.length >= 3, JSON.stringify(saved));
-    await waitFor(() => document.body.textContent.includes("Draft saved."), "Save confirmation was not shown");
+    await waitFor(() => document.body.textContent.includes("Saved to your account."), "Save confirmation was not shown");
   } finally {
     dom.window.close();
   }
@@ -2335,6 +2335,50 @@ test("spamming jump against a wall never lets the ship fly higher than a double 
     // height, but one extra mid-air jump would add about half a double jump.
     assert.ok(floorY - highest <= doubleJumpHeight + 23 + 60, `Ship climbed ${floorY - highest}px; a double jump is ${doubleJumpHeight}px`);
     assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("the level editor autosaves unfinished drafts on the device and reopens them", async () => {
+  const user = { username: "Builder_Pilot", role: "player", appearOffline: false, humanVerified: true };
+  const { dom, document, window } = await createPage({
+    "/api/auth/session": { user },
+    "/api/account/progress": { progress: {} },
+    "/api/community-levels/mine": { levels: [], limit: 15 },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Builder_Pilot"]'), "Session was not restored");
+    clickButton(document, "Community levels");
+    clickButton(document, "My levels");
+    await waitFor(() => document.body.textContent.includes("You have not built a level yet."), "My levels did not load");
+    clickButton(document, "Build a new level");
+    await waitFor(() => document.querySelector(".community-maker"), "Community maker did not open");
+    assert.match(document.querySelector(".maker-drafts summary").textContent, /Your drafts \(0\)/);
+    // An unfinished level: one spike and a name, nowhere near submittable.
+    const name = document.querySelector('[aria-label="Level name"]');
+    name.value = "Half Built";
+    name.dispatchEvent(new window.Event("input", { bubbles: true }));
+    clickButton(document, "Spike");
+    document.querySelector('[aria-label="Normal tile 5"]').click();
+    await waitFor(() => document.querySelector(".maker-draft-status").textContent.includes("All changes saved"), "The draft did not autosave", 2500);
+    const stored = JSON.parse(window.localStorage.getItem("jacer-maker-drafts-community"));
+    assert.equal(stored.length, 1);
+    assert.equal(stored[0].draft.name, "Half Built");
+    assert.equal(stored[0].draft.tiles[4], "spike");
+    // Leave and start again: the draft is listed and opens where it was left.
+    clickButton(document, "Back to community levels");
+    clickButton(document, "Build a new level");
+    await waitFor(() => document.querySelector(".community-maker"), "Community maker did not reopen");
+    assert.match(document.querySelector(".maker-drafts summary").textContent, /Your drafts \(1\)/);
+    assert.equal(document.querySelector('[aria-label="Level name"]').value, "", "A new level starts empty");
+    document.querySelector('[aria-label="Open draft Half Built"]').click();
+    assert.equal(document.querySelector('[aria-label="Level name"]').value, "Half Built");
+    assert.equal(document.querySelector('[aria-label="Normal tile 5"]').dataset.kind, "spike");
+    // Saving explicitly keeps one draft rather than making a copy.
+    clickButton(document, "Save draft");
+    assert.match(document.querySelector(".maker-draft-status").textContent, /Draft saved on this device/);
+    assert.equal(JSON.parse(window.localStorage.getItem("jacer-maker-drafts-community")).length, 1);
   } finally {
     dom.window.close();
   }

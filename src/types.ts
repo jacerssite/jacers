@@ -31,6 +31,8 @@ export type LevelMakerDraft = {
     communityId?: string;
     theme?: CommunityLevelTheme;
     clearedSignature?: string;
+    /** The on-device draft this editing session saves into. */
+    localDraftId?: string;
 };
 export type UnflippedRouteSnapshot = {
     asteroids: Asteroid[];
