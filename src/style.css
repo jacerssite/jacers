@@ -1934,11 +1934,11 @@ select { border-radius: var(--rv-radius-sm); }
 .community-level-briefing { margin: 0; color: #c4d1bd; font-size: .85rem; }
 .community-route-preview { display: flex; gap: 1px; height: 12px; overflow: hidden; border-radius: 2px; background: #0b1622; }
 .community-route-preview i { flex: 1 1 0; min-width: 1px; background: #1b3342; }
-.community-route-preview i.wall { background: #9aa486; }
-.community-route-preview i.spike, .community-route-preview i.enemy { background: #ed7657; }
-.community-route-preview i.gravity { background: #8b7dff; }
-.community-route-preview i.powerup { background: #6ecbff; }
-.community-route-preview i.boss { background: #f58bff; }
+.community-route-preview i.route-wall { background: #9aa486; }
+.community-route-preview i.route-spike, .community-route-preview i.route-enemy { background: #ed7657; }
+.community-route-preview i.route-gravity { background: #8b7dff; }
+.community-route-preview i.route-powerup { background: #6ecbff; }
+.community-route-preview i.route-boss { background: #f58bff; }
 .community-level-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
 .community-level-actions .menu-button { min-width: 0; padding: 8px 18px; }
 .community-level-actions .danger { color: #ed7657; }
@@ -2339,4 +2339,54 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 	.control-button.restart, .control-button.exit { position: fixed; top: max(10px, env(safe-area-inset-top)); width: 48px; }
 	.control-button.restart { left: max(12px, env(safe-area-inset-left)); }
 	.control-button.exit { left: max(68px, calc(env(safe-area-inset-left) + 68px)); width: 70px; }
+}
+
+/* ── Community levels: cards, toolbar and phones ───────────────────── */
+.community-screen { position: relative; }
+.community-back { position: absolute; top: 18px; left: 18px; }
+.community-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 16px; margin: 8px 0 6px; }
+.community-tabs { margin: 0; padding: 3px; gap: 3px; border: 1px solid #385267; border-radius: 999px; background: #101b2b; }
+.community-tabs .text-button { padding: 7px 14px; border: 0; border-radius: 999px; }
+.community-tabs .text-button.selected { color: #101b2b; background: #f6c46e; }
+.community-sort { display: inline-flex; align-items: center; gap: 6px; }
+.community-sort select { border-radius: 999px; padding-inline: 12px; }
+.community-login-link { margin-bottom: 4px; }
+.community-level-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.community-level-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+.community-difficulty { flex: none; padding: 2px 8px; border: 1px solid currentColor; border-radius: 999px; font: 700 .55rem 'DM Mono', monospace; letter-spacing: .6px; text-transform: uppercase; }
+.community-difficulty.easy { color: #71dc91; }
+.community-difficulty.medium { color: #6ecbff; }
+.community-difficulty.hard { color: #f6c46e; }
+.community-difficulty.expert { color: #ed7657; }
+.community-level-meta { display: flex; flex-wrap: wrap; gap: 5px; }
+.community-level-meta span { padding: 2px 7px; border-radius: 999px; background: #08121f88; }
+.community-route-preview { height: 10px; border-radius: 3px; }
+.community-level-actions { margin-top: 6px; }
+.community-like-button { padding: 7px 12px; border: 1px solid #385267; border-radius: 999px; }
+.community-like-button::before { content: '♡ '; }
+.community-like-button.selected { color: #ed7657; border-color: #ed7657; }
+.community-like-button.selected::before { content: '♥ '; }
+.community-level-list > * { animation: rise-in .36s cubic-bezier(.2, .8, .2, 1) both; }
+.community-level-list > :nth-child(2) { animation-delay: .04s; } .community-level-list > :nth-child(3) { animation-delay: .08s; } .community-level-list > :nth-child(n + 4) { animation-delay: .12s; }
+.reduce-ui-motion .community-level-list > * { animation: none; }
+@media (prefers-reduced-motion: reduce) { .community-level-list > * { animation: none; } }
+
+@media (max-width: 600px) {
+	.community-screen { padding: 54px 12px 40px; overflow-x: hidden; }
+	.community-back { top: 14px; left: 12px; }
+	.community-screen > .menu-copy:first-of-type { max-width: 100%; }
+	.community-toolbar { flex-direction: column; align-items: stretch; width: 100%; gap: 8px; }
+	.community-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+	.community-tabs .text-button { padding: 9px 8px; font-size: .74rem; }
+	.community-sort { justify-content: space-between; }
+	.community-sort select { flex: 1; max-width: 200px; }
+	.community-create-button { width: 100%; margin: 4px 0; }
+	.community-level-list { grid-template-columns: minmax(0, 1fr); gap: 10px; width: 100%; margin: 8px 0; }
+	.community-level-card { padding: 12px; }
+	.community-level-card:hover { transform: none; }
+	.community-level-card h2 { font-size: 1.02rem; }
+	.community-level-briefing { font-size: .8rem; }
+	.community-level-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+	.community-level-actions .menu-button { width: 100%; padding: 11px 14px; }
+	.community-level-actions:has(> :nth-child(3)) { display: flex; }
 }
