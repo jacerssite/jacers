@@ -60,17 +60,39 @@ function createRoutePreview(level: Level) {
     if (level.boss && level.bossIndex !== undefined) kinds.set(level.bossIndex, "boss");
     for (let column = 1; column <= level.length; column++) {
         const cell = document.createElement("i");
-        cell.className = kinds.get(column) ?? "";
+        const kind = kinds.get(column);
+        cell.className = kind ? `route-${kind}` : "";
         strip.append(cell);
     }
     return strip;
 }
 
+function fillLevelMeta(meta: HTMLElement, entry: CommunityLevel) {
+    const chips = [
+        `${entry.level.length} columns`,
+        themeLabel(entry.level),
+        `▶ ${entry.plays} play${entry.plays === 1 ? "" : "s"}`,
+        `♥ ${entry.likes} like${entry.likes === 1 ? "" : "s"}`,
+    ];
+    meta.replaceChildren(...chips.map((text) => {
+        const chip = document.createElement("span");
+        chip.textContent = text;
+        return chip;
+    }));
+}
+
 function createLevelCard(entry: CommunityLevel) {
     const card = document.createElement("article");
     card.className = `community-level-card theme-${entry.level.theme ?? "deep-space"}`;
+    const heading = document.createElement("div");
+    heading.className = "community-level-heading";
     const title = document.createElement("h2");
     title.textContent = entry.level.name;
+    const difficulty = difficultyOf(entry.level);
+    const difficultyBadge = document.createElement("span");
+    difficultyBadge.className = `community-difficulty ${difficulty.toLowerCase()}`;
+    difficultyBadge.textContent = difficulty;
+    heading.append(title, difficultyBadge);
     const byline = document.createElement("p");
     byline.className = "community-level-byline";
     byline.textContent = `by ${entry.authorName}`;
@@ -79,8 +101,8 @@ function createLevelCard(entry: CommunityLevel) {
     briefing.textContent = entry.level.briefing;
     const meta = document.createElement("p");
     meta.className = "community-level-meta";
-    meta.textContent = `${difficultyOf(entry.level)} · ${entry.level.length} columns · ${themeLabel(entry.level)} · ${entry.plays} play${entry.plays === 1 ? "" : "s"} · ${entry.likes} like${entry.likes === 1 ? "" : "s"}`;
-    card.append(title, byline, createRoutePreview(entry.level), briefing, meta);
+    fillLevelMeta(meta, entry);
+    card.append(heading, byline, createRoutePreview(entry.level), briefing, meta);
     return card;
 }
 
@@ -104,7 +126,14 @@ export function renderCommunityLevels(context: CommunityContext) {
     list.className = "community-level-list";
     const create = createMenuButton("Build a new level", () => context.openMaker());
     create.classList.add("community-create-button");
-    menu.append(tabs, create, status, list, createTextButton("Back", context.back));
+    const topBack = createTextButton("← Back", context.back);
+    topBack.classList.add("community-back");
+    topBack.setAttribute("aria-label", "Back");
+    const toolbar = document.createElement("div");
+    toolbar.className = "community-toolbar";
+    toolbar.append(tabs);
+    menu.prepend(topBack);
+    menu.append(toolbar, create, status, list, createTextButton("Back", context.back));
     document.body.replaceChildren(menu);
     const returnHere = (tab: "browse" | "mine") => () => renderCommunityLevels({ ...context, tab });
 
@@ -112,6 +141,7 @@ export function renderCommunityLevels(context: CommunityContext) {
         create.disabled = true;
         create.textContent = "Log in to build levels";
         const login = createTextButton("Log in or create an account", context.showAccount);
+        login.classList.add("community-login-link");
         create.after(login);
     }
 
@@ -129,7 +159,7 @@ export function renderCommunityLevels(context: CommunityContext) {
             sortSelect.append(option);
         });
         sortControl.append(sortSelect);
-        status.before(sortControl);
+        toolbar.append(sortControl);
         const load = async () => {
             status.textContent = "Loading levels...";
             try {
@@ -154,12 +184,14 @@ export function renderCommunityLevels(context: CommunityContext) {
                                 Object.assign(entry, result.level);
                                 like.textContent = entry.likedByMe ? "Liked" : "Like";
                                 like.classList.toggle("selected", entry.likedByMe);
-                                card.querySelector(".community-level-meta")!.textContent = createLevelCard(entry).querySelector(".community-level-meta")!.textContent;
+                                like.setAttribute("aria-label", `${entry.likedByMe ? "Unlike" : "Like"} ${entry.level.name}`);
+                                fillLevelMeta(card.querySelector<HTMLElement>(".community-level-meta")!, entry);
                             } catch (error) {
                                 status.textContent = error instanceof Error ? error.message : "Could not save your like.";
                             }
                             like.disabled = false;
                         });
+                        like.classList.add("community-like-button");
                         like.classList.toggle("selected", entry.likedByMe);
                         like.setAttribute("aria-label", `${entry.likedByMe ? "Unlike" : "Like"} ${entry.level.name}`);
                         actions.append(like);
