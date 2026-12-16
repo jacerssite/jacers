@@ -2486,6 +2486,59 @@ test("a Dark Knight shows its health, warns new pilots and glows before it fires
   }
 });
 
+test("prestige sentries are elite: still one hit, but they telegraph and follow up with a second shot", async () => {
+  // Built-in route 13 is the first open prestige route, Comet Foundry.
+  const eliteRoute = { name: "Comet Foundry", briefing: "Elite test.", length: 14, asteroids: [7], walls: [11, 12], enemies: [3, 10], spikes: [8], gravity: [], prestige: true, prestigeRequirement: 1 };
+  const { dom, document, window, errors } = await createPage({
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 13: eliteRoute } },
+  }, { "orbit-prestige": "2" });
+  try {
+    await waitFor(() => document.querySelector(".home-screen"), "Home screen did not load");
+    clickButton(document, "All missions");
+    const prestigePlanet = [...document.querySelectorAll("button")].find((button) => button.textContent.startsWith("Fly to prestige planet"));
+    assert.ok(prestigePlanet, "The prestige planet is open at prestige 2");
+    prestigePlanet.click();
+    await waitFor(() => [...document.querySelectorAll(".level-button:not([disabled])")].some((button) => button.textContent.includes("Comet Foundry")), "Comet Foundry did not appear", 3000);
+    [...document.querySelectorAll(".level-button:not([disabled])")].find((button) => button.textContent.includes("Comet Foundry")).click();
+    await waitFor(() => document.querySelector("#game-world .enemy"), "The prestige route did not start");
+    const sentry = document.querySelector("#game-world .enemy");
+    assert.ok(sentry?.classList.contains("elite-sentry"), "Prestige sentries use the elite look");
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "ArrowLeft" }));
+    await delay(60);
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "ArrowLeft" }));
+    let glowed = false;
+    await waitFor(() => {
+      if (sentry.classList.contains("charging")) glowed = true;
+      return document.querySelectorAll(".projectile.elite-round").length >= 2;
+    }, "The elite sentry did not fire its two-shot burst", 6000);
+    assert.ok(glowed, "The sentry glowed before firing");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("sentries on normal routes keep their original single shot", async () => {
+  const normalRoute = { name: "Vega Outpost", briefing: "Sentry test.", length: 14, asteroids: [7], walls: [11, 12], enemies: [3, 10], spikes: [8], gravity: [] };
+  const { dom, document, window, errors } = await createPage({
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: normalRoute } },
+  }, { "orbit-prestige": "2" });
+  try {
+    await startFirstMission(document);
+    assert.equal(document.querySelector("#game-world .enemy.elite-sentry"), null);
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "ArrowLeft" }));
+    await delay(60);
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "ArrowLeft" }));
+    await waitFor(() => document.querySelector(".projectile"), "A sentry did not fire", 6000);
+    assert.equal(document.querySelector(".projectile.elite-round"), null, "Normal sentries do not fire elite rounds");
+    await delay(250);
+    assert.equal(document.querySelectorAll(".projectile").length, 1, "No follow-up shot on normal routes");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("sentries are drawn with their vector art and keep their hitbox size", async () => {
   const { dom, document, errors } = await createPage();
   try {

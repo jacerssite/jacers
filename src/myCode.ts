@@ -157,6 +157,8 @@ let activePlanet: "normal" | "prestige" = "normal";
 let planetTransitionInProgress = false;
 let secretBossRoomActive = false;
 let titanIntroShown = false;
+let sentryAimVX = 0;
+let sentryAimLastX = 0;
 let secretBoss: Boss | null = null;
 let currentSecretPortalTarget: string | null = null;
 let portalReturnX: number | null = null;
@@ -7087,6 +7089,8 @@ separateActorsFromObstacles();
     const bossHealth = Math.ceil(level.asteroids.length * difficultyMultiplier);
     boss = (level.boss || level.secret) ? { x: 140 + (level.bossIndex ?? level.length - 2) * TILE_WIDTH, y: 205, health: bossHealth, maxHealth: bossHealth, defeated: false, attackTimer: 0 } : null;
     titanIntroShown = false;
+    sentryAimVX = 0;
+    sentryAimLastX = playerX;
     if (boss) {
         levelObstacles.push({ x: boss.x, y: boss.y, width: 128, height: 150 });
         separateActorsFromObstacles();
@@ -7867,7 +7871,7 @@ function createWorldObjects() {
         world.append(element);
     });
     levelHazards.forEach((hazard) => { const element = document.createElement("div"); element.className = `hazard ${hazard.kind}`; element.style.left = `${hazard.x}px`; element.style.top = `${hazard.y}px`; element.style.width = `${hazard.width}px`; element.style.height = `${hazard.height}px`; if (hazard.kind === "gravity") element.style.setProperty("--gravity-well-scale", String(getGravityWellSettings().visualScale)); element.setAttribute("aria-label", hazard.kind === "spikes" ? "Spike hazard" : "Gravity zone"); world.append(element); });
-    levelEnemies.forEach((enemy) => { const element = document.createElement("div"); element.className = `enemy${enemy.defeated ? " defeated" : ""}`; decorateEnemy(element, "sentry"); element.style.left = `${enemy.x}px`; element.style.top = `${enemy.y}px`; world.append(element); });
+    levelEnemies.forEach((enemy) => { const element = document.createElement("div"); element.className = `enemy${enemy.defeated ? " defeated" : ""}${getSentryTier() ? " elite-sentry" : ""}`; decorateEnemy(element, "sentry"); element.style.left = `${enemy.x}px`; element.style.top = `${enemy.y}px`; world.append(element); });
     levelMiniBosses.forEach((miniBoss) => { const element = document.createElement("div"); element.className = `mini-boss dark-knight${miniBoss.defeated ? " defeated" : ""}${miniBoss.enraged ? " enraged" : ""}`; decorateEnemy(element, "darkKnight"); element.setAttribute("aria-label", "Dark Knight guardian"); element.style.left = `${miniBoss.x}px`; element.style.top = `${miniBoss.y}px`; world.append(element); renderKnightHealth(miniBoss, element); });
     levelPowerups.forEach((powerup) => { const element = document.createElement("div"); element.className = `powerup ${powerup.kind}`; element.textContent = powerup.kind === "shield" ? "◇" : powerup.kind === "rapid" ? "ϟ" : powerup.kind === "cannon" ? "✦" : "»"; element.style.left = `${powerup.x}px`; element.style.top = `${powerup.y}px`; element.setAttribute("aria-label", `${powerup.kind} powerup`); world.append(element); });
 createLevelKeyObject();
@@ -8433,7 +8437,22 @@ function startGameLoop(timestamp = performance.now()) {
     const sentryInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("sentry").attackIntervalMultiplier));
     const darkKnightInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("darkKnight").attackIntervalMultiplier));
     const titanCoreInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("titanCore").attackIntervalMultiplier));
-    levelEnemies.forEach((enemy) => advanceEnemyAttack(enemy, 48, sentryInterval, () => fireProjectile(enemy)));
+    // Prestige sentries still go down in one hit, but read the ship's movement,
+    // and from prestige 2 follow up with a second shot. They glow before firing.
+    const sentryTier = getSentryTier();
+    const frameVX = Math.max(-8, Math.min(8, (playerX - sentryAimLastX) / Math.max(0.25, currentFrameScale)));
+    sentryAimVX = sentryAimVX * 0.8 + frameVX * 0.2;
+    sentryAimLastX = playerX;
+    const sentryElements = sentryTier ? world.querySelectorAll<HTMLElement>(".enemy") : null;
+    levelEnemies.forEach((enemy, index) => {
+        advanceEnemyAttack(enemy, 48, sentryInterval, () => fireSentryAttack(enemy, sentryTier));
+        if (!sentryTier || enemy.defeated) return;
+        if (enemy.burstTimer !== undefined) {
+            enemy.burstTimer -= currentFrameScale;
+            if (enemy.burstTimer <= 0) { enemy.burstTimer = undefined; fireProjectile(enemy, sentryTier); }
+        }
+        sentryElements?.[index]?.classList.toggle("charging", (enemy.attackTimer ?? 0) >= sentryInterval - 30);
+    });
     levelMiniBosses.forEach((miniBoss, index) => {
         // Enraged on its last hit, a Dark Knight fires a little faster, but
         // every shot is still telegraphed so newer pilots can react.
@@ -8534,11 +8553,23 @@ function firePlayerProjectile(container: HTMLElement) {
     container.append(element);
     projectiles.push({ x: originX, y: originY, vx: directionX / distance * 9, vy: directionY / distance * 9, angle, element, owner: "player" });
 }
-function fireProjectile(enemy: Enemy) {
+/** 0 on normal routes; 1-3 on prestige routes, rising with the pilot's prestige rank. */
+function getSentryTier() {
+    const level = levels[currentLevel];
+    if (!level?.prestige) return 0;
+    return Math.min(3, Math.max(1, prestigeLevel));
+}
+function fireSentryAttack(enemy: Enemy, tier: number) {
+    fireProjectile(enemy, tier);
+    if (tier >= 2) enemy.burstTimer = 10;
+}
+function fireProjectile(enemy: Enemy, tier = 0) {
     if (enemy.defeated) return;
     playSound("enemy");
-    const startX = enemy.x + 18, startY = enemy.y + 25, directionX = playerX + 24 - startX, directionY = playerY + 28 - startY, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div");
-    element.className = "projectile"; world.append(element); const speed = getEnemyProfile("sentry").projectileSpeed; projectiles.push({ x: startX, y: startY, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" });
+    // Elite sentries lead their shot a little toward where the ship is heading.
+    const leadFrames = tier ? 6 + tier * 2 : 0;
+    const startX = enemy.x + 18, startY = enemy.y + 25, directionX = playerX + 24 + sentryAimVX * leadFrames - startX, directionY = playerY + 28 - startY, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div");
+    element.className = tier ? "projectile elite-round" : "projectile"; world.append(element); const speed = getEnemyProfile("sentry").projectileSpeed * (tier >= 3 ? 1.1 : 1); projectiles.push({ x: startX, y: startY, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" });
 }
 function fireBossProjectile(spread = 0) { if (!boss) return; playSound("enemy"); const directionX = playerX + 24 - boss.x, directionY = playerY + 28 - boss.y, angle = Math.atan2(directionY, directionX) + spread, element = document.createElement("div"); element.className = "boss-projectile"; world.append(element); const speed = getEnemyProfile("titanCore").projectileSpeed; projectiles.push({ x: boss.x, y: boss.y + 50, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, element, owner: "enemy" }); }
 function fireTitanAttack() {
