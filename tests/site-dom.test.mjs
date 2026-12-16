@@ -2539,6 +2539,64 @@ test("sentries on normal routes keep their original single shot", async () => {
   }
 });
 
+async function startAimRoute(pointerType) {
+  // One sentry on screen at tile 3: its centre is at (704, 309); the ship's centre starts at (144, 329).
+  const aimRoute = { name: "Vega Outpost", briefing: "Aim test.", length: 14, asteroids: [7], walls: [11, 12], enemies: [3, 10], spikes: [8], gravity: [] };
+  const page = await createPage({
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: aimRoute } },
+  }, { "orbit-powerups": JSON.stringify({ cannon: 3 }) });
+  await startFirstMission(page.document);
+  const { window, document } = page;
+  const key = (code) => { window.dispatchEvent(new window.KeyboardEvent("keydown", { code })); window.dispatchEvent(new window.KeyboardEvent("keyup", { code })); };
+  key("Digit4");
+  const pointAt = (x, y) => {
+    const event = new window.MouseEvent("pointermove", { clientX: x, clientY: y, bubbles: true });
+    Object.defineProperty(event, "pointerType", { value: pointerType });
+    document.querySelector(".game-frame").dispatchEvent(event);
+  };
+  const fireAndReadAngle = async () => {
+    const before = document.querySelectorAll(".player-projectile").length;
+    key("KeyE");
+    await waitFor(() => document.querySelectorAll(".player-projectile").length > before, "The cannon did not fire");
+    const shots = document.querySelectorAll(".player-projectile");
+    const shot = shots[shots.length - 1];
+    await waitFor(() => /rotate\(/.test(shot.style.transform), "The shot was never drawn");
+    return Number(shot.style.transform.match(/rotate\((-?[\d.e-]+)rad\)/)?.[1]);
+  };
+  return { ...page, pointAt, fireAndReadAngle };
+}
+const SENTRY_ANGLE = Math.atan2(309 - 329, 704 - 144);
+
+test("on PC the cannon gets a slight aim assist, but only near a target", async () => {
+  const { dom, errors, pointAt, fireAndReadAngle } = await startAimRoute("mouse");
+  try {
+    pointAt(144, 0); // straight up: nothing there, so the shot goes exactly where the mouse is
+    const upward = await fireAndReadAngle();
+    assert.ok(Math.abs(upward - -Math.PI / 2) < 0.01, `An aim away from every target is untouched (${upward})`);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const mouseAngle = -0.12; // about 5 degrees above the sentry
+    pointAt(144 + 560, 329 + 560 * Math.tan(mouseAngle));
+    const assisted = await fireAndReadAngle();
+    assert.ok(Math.abs(assisted - SENTRY_ANGLE) < Math.abs(mouseAngle - SENTRY_ANGLE) * 0.5, `A near miss is pulled toward the sentry (${assisted})`);
+    assert.ok(Math.abs(assisted - SENTRY_ANGLE) > 0.005, "The assist is slight, not a full lock");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("on mobile the cannon aims itself at the nearest enemy", async () => {
+  const { dom, errors, pointAt, fireAndReadAngle } = await startAimRoute("touch");
+  try {
+    pointAt(144, 0); // a touch somewhere else on the screen
+    const angle = await fireAndReadAngle();
+    assert.ok(Math.abs(angle - SENTRY_ANGLE) < 0.01, `The shot locks onto the sentry (${angle} vs ${SENTRY_ANGLE})`);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("sentries are drawn with their vector art and keep their hitbox size", async () => {
   const { dom, document, errors } = await createPage();
   try {
