@@ -7868,7 +7868,7 @@ function createWorldObjects() {
     });
     levelHazards.forEach((hazard) => { const element = document.createElement("div"); element.className = `hazard ${hazard.kind}`; element.style.left = `${hazard.x}px`; element.style.top = `${hazard.y}px`; element.style.width = `${hazard.width}px`; element.style.height = `${hazard.height}px`; if (hazard.kind === "gravity") element.style.setProperty("--gravity-well-scale", String(getGravityWellSettings().visualScale)); element.setAttribute("aria-label", hazard.kind === "spikes" ? "Spike hazard" : "Gravity zone"); world.append(element); });
     levelEnemies.forEach((enemy) => { const element = document.createElement("div"); element.className = `enemy${enemy.defeated ? " defeated" : ""}`; decorateEnemy(element, "sentry"); element.style.left = `${enemy.x}px`; element.style.top = `${enemy.y}px`; world.append(element); });
-    levelMiniBosses.forEach((miniBoss) => { const element = document.createElement("div"); element.className = `mini-boss dark-knight${miniBoss.defeated ? " defeated" : ""}`; decorateEnemy(element, "darkKnight"); element.setAttribute("aria-label", "Dark Knight guardian"); element.style.left = `${miniBoss.x}px`; element.style.top = `${miniBoss.y}px`; world.append(element); });
+    levelMiniBosses.forEach((miniBoss) => { const element = document.createElement("div"); element.className = `mini-boss dark-knight${miniBoss.defeated ? " defeated" : ""}${miniBoss.enraged ? " enraged" : ""}`; decorateEnemy(element, "darkKnight"); element.setAttribute("aria-label", "Dark Knight guardian"); element.style.left = `${miniBoss.x}px`; element.style.top = `${miniBoss.y}px`; world.append(element); renderKnightHealth(miniBoss, element); });
     levelPowerups.forEach((powerup) => { const element = document.createElement("div"); element.className = `powerup ${powerup.kind}`; element.textContent = powerup.kind === "shield" ? "◇" : powerup.kind === "rapid" ? "ϟ" : powerup.kind === "cannon" ? "✦" : "»"; element.style.left = `${powerup.x}px`; element.style.top = `${powerup.y}px`; element.setAttribute("aria-label", `${powerup.kind} powerup`); world.append(element); });
 createLevelKeyObject();
     if (inFlippedRoute && !flippedRouteKeyCollected) { const routeKey = document.createElement("div"); routeKey.className = "level-key flipped-route-key"; routeKey.textContent = "⚿"; routeKey.style.left = `${140 + Math.min(levels[currentLevel].length - 2, Math.max(2, levels[currentLevel].flippedRoute?.key ?? levels[currentLevel].length - 3)) * TILE_WIDTH}px`; routeKey.style.top = `${flippedRouteKeyY}px`; routeKey.setAttribute("aria-label", "Flipped planet exit key"); world.append(routeKey); }
@@ -8434,7 +8434,19 @@ function startGameLoop(timestamp = performance.now()) {
     const darkKnightInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("darkKnight").attackIntervalMultiplier));
     const titanCoreInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("titanCore").attackIntervalMultiplier));
     levelEnemies.forEach((enemy) => advanceEnemyAttack(enemy, 48, sentryInterval, () => fireProjectile(enemy)));
-    levelMiniBosses.forEach((miniBoss) => advanceEnemyAttack(miniBoss, 70, darkKnightInterval, () => fireMiniBossProjectile(miniBoss)));
+    levelMiniBosses.forEach((miniBoss, index) => {
+        // Enraged on its last hit, a Dark Knight fires a little faster, but
+        // every shot is still telegraphed so newer pilots can react.
+        const interval = miniBoss.enraged ? Math.max(15, Math.round(darkKnightInterval * 0.8)) : darkKnightInterval;
+        advanceEnemyAttack(miniBoss, 70, interval, () => fireDarkKnightAttack(miniBoss));
+        if (miniBoss.defeated) return;
+        const element = world.querySelectorAll<HTMLElement>(".mini-boss")[index];
+        element?.classList.toggle("charging", (miniBoss.attackTimer ?? 0) >= interval - 36);
+        if (!miniBoss.introduced && gameStarted && enemyCanSeePlayer(miniBoss.x, 70)) {
+            miniBoss.introduced = true;
+            showBossWarning("DARK KNIGHT", "It glows before it fires. Stomp its helmet", "knight");
+        }
+    });
     if (boss) {
         // Enraged, the Titan attacks faster and mixes spreads with floor shockwaves.
         advanceEnemyAttack(boss, 128, boss.enraged ? Math.max(15, Math.round(titanCoreInterval * 0.6)) : titanCoreInterval, fireTitanAttack);
@@ -8549,7 +8561,40 @@ function fireTitanShockwave() {
     const speed = Math.max(3.5, getEnemyProfile("titanCore").projectileSpeed * 0.85);
     projectiles.push({ x: boss.x - 16, y: FLOOR_Y + 34, vx: -speed, vy: 0, angle: 0, element, owner: "enemy" });
 }
-function fireMiniBossProjectile(miniBoss: MiniBoss) { if (miniBoss.defeated) return; playSound("enemy"); const directionX = playerX + 24 - miniBoss.x, directionY = playerY + 28 - miniBoss.y, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div"); element.className = "mini-projectile"; world.append(element); const speed = getEnemyProfile("darkKnight").projectileSpeed; projectiles.push({ x: miniBoss.x, y: miniBoss.y + 36, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" }); }
+function fireDarkKnightAttack(miniBoss: MiniBoss) {
+    if (miniBoss.enraged) [-0.14, 0.14].forEach((spread) => fireMiniBossProjectile(miniBoss, spread));
+    else fireMiniBossProjectile(miniBoss);
+}
+function renderKnightHealth(miniBoss: MiniBoss, element = world.querySelectorAll<HTMLElement>(".mini-boss")[levelMiniBosses.indexOf(miniBoss)]) {
+    if (!element) return;
+    let pips = element.querySelector<HTMLElement>(".knight-health");
+    if (!pips) {
+        pips = document.createElement("span");
+        pips.className = "knight-health";
+        pips.setAttribute("aria-hidden", "true");
+        element.append(pips);
+    }
+    pips.replaceChildren(...Array.from({ length: miniBoss.maxHealth }, (_, pip) => {
+        const mark = document.createElement("i");
+        if (pip >= miniBoss.health) mark.className = "lost";
+        return mark;
+    }));
+    element.setAttribute("aria-label", `Dark Knight guardian, ${Math.max(0, miniBoss.health)} of ${miniBoss.maxHealth} health`);
+}
+/** Shared after any hit on a Dark Knight: health marks, shake, and its last-hit rage. */
+function afterDarkKnightHit(miniBoss: MiniBoss) {
+    const element = world.querySelectorAll<HTMLElement>(".mini-boss")[levelMiniBosses.indexOf(miniBoss)];
+    renderKnightHealth(miniBoss, element);
+    if (miniBoss.health <= 0) { shakeGameFrame("heavy"); return; }
+    shakeGameFrame("light");
+    if (!miniBoss.enraged && miniBoss.maxHealth > 1 && miniBoss.health === 1) {
+        miniBoss.enraged = true;
+        miniBoss.attackTimer = 0;
+        element?.classList.add("enraged");
+        showBossWarning("DARK KNIGHT ENRAGED", "One hit left. Watch for the double shot", "knight");
+    }
+}
+function fireMiniBossProjectile(miniBoss: MiniBoss, spread = 0) { if (miniBoss.defeated) return; playSound("enemy"); const directionX = playerX + 24 - miniBoss.x, directionY = playerY + 28 - miniBoss.y, angle = Math.atan2(directionY, directionX) + spread, element = document.createElement("div"); element.className = "mini-projectile"; world.append(element); const speed = getEnemyProfile("darkKnight").projectileSpeed; projectiles.push({ x: miniBoss.x, y: miniBoss.y + 36, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, element, owner: "enemy" }); }
 function createTrail(visible = true) {
     const trail = trails[selectedTrail] ?? trails[0];
     if (trailElement.length === 0) {
@@ -8636,6 +8681,7 @@ function updateProjectiles() {
             if (miniBoss) {
                 miniBoss.health--;
                 projectile.element.remove();
+                afterDarkKnightHit(miniBoss);
                 if (miniBoss.health <= 0) {
                     miniBoss.defeated = true;
                     recordKill("enemy");
@@ -8667,6 +8713,7 @@ function updateProjectiles() {
             showGameOver(shotBy.contains("titan-shockwave") ? "The Titan's shockwave cracked your hull."
                 : shotBy.contains("secret-boss-projectile") ? "A Void Warden bolt cracked your hull."
                 : shotBy.contains("boss-projectile") ? "Titan Core fire cracked your hull."
+                : shotBy.contains("mini-projectile") ? "A Dark Knight bolt cracked your hull."
                 : "A sentry round cracked your hull.");
             return false;
         }
@@ -8858,6 +8905,7 @@ if (portalTravelInProgress) return;
             globalThis.setTimeout(() => playerLabel.classList.remove("ground-pound"), 180);
             document.querySelectorAll(".mini-boss")[index]?.classList.add("hit");
             globalThis.setTimeout(() => document.querySelectorAll(".mini-boss")[index]?.classList.remove("hit"), 180);
+            afterDarkKnightHit(miniBoss);
             if (miniBoss.health <= 0) {
                 miniBoss.defeated = true;
                 recordKill("enemy");
@@ -8869,7 +8917,7 @@ if (portalTravelInProgress) return;
             }
         } else if (touching) {
             if (isStarInvincible()) { playerX = Math.max(20, miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8); statusLabel.textContent = "Rainbow Star absorbed the mini-boss impact."; }
-            else if (shieldCharges > 0) { shieldCharges--; playerX = miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8; statusLabel.textContent = "Shield absorbed the mini-boss impact."; }
+            else if (shieldCharges > 0) { shieldCharges--; playerX = miniBoss.x - playerHitboxInsetX - playerHitboxWidth - 8; shakeGameFrame("light"); statusLabel.textContent = "Shield absorbed the mini-boss impact."; }
             else showGameOver("A Dark Knight slammed into your hull.");
         }
     });
@@ -9065,12 +9113,12 @@ function shakeGameFrame(strength: "light" | "heavy" = "light") {
     globalThis.setTimeout(() => frame.classList.remove(`boss-shake-${strength}`), strength === "heavy" ? 460 : 240);
 }
 
-function showBossWarning(name: string, subtitle: string) {
+function showBossWarning(name: string, subtitle: string, variant: "boss" | "knight" = "boss") {
     const frame = document.querySelector(".game-frame");
     if (!frame) return;
     frame.querySelector(".boss-warning")?.remove();
     const banner = document.createElement("div");
-    banner.className = "boss-warning";
+    banner.className = variant === "knight" ? "boss-warning knight-warning" : "boss-warning";
     banner.setAttribute("role", "status");
     const label = document.createElement("span");
     label.textContent = "WARNING";
