@@ -2666,3 +2666,8 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 .boss-warning.knight-warning b { font-size: 1rem; text-shadow: 0 0 12px #b991ff; }
 #game-world.reduced-effects .mini-boss.charging .enemy-art { animation-duration: initial; }
 .mini-boss.enraged.has-enemy-art { --art-glow: #ff5b50; --art-eye: #ff7a6b; --art-trim: #ff9a6b; }
+
+/* Elite sentries on prestige routes: same one-hit sentry, sharper aim */
+.enemy.has-enemy-art.elite-sentry, #game-world.flipped-route .enemy.has-enemy-art.elite-sentry { --art-trim: #ffcf6e; --art-eye: #ff6b6b; --art-glow: #ff8f5c; }
+.enemy.elite-sentry.charging { filter: drop-shadow(0 0 9px #ff8f5c) brightness(1.3); }
+.projectile.elite-round { border-color: #ffcf6e; box-shadow: 0 0 14px #ff8f5c; }
