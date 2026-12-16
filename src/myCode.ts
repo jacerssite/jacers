@@ -156,6 +156,7 @@ let spinInProgress = false;
 let activePlanet: "normal" | "prestige" = "normal";
 let planetTransitionInProgress = false;
 let secretBossRoomActive = false;
+let titanIntroShown = false;
 let secretBoss: Boss | null = null;
 let currentSecretPortalTarget: string | null = null;
 let portalReturnX: number | null = null;
@@ -7085,6 +7086,7 @@ function buildLevel(levelIndex: number) {
 separateActorsFromObstacles();
     const bossHealth = Math.ceil(level.asteroids.length * difficultyMultiplier);
     boss = (level.boss || level.secret) ? { x: 140 + (level.bossIndex ?? level.length - 2) * TILE_WIDTH, y: 205, health: bossHealth, maxHealth: bossHealth, defeated: false, attackTimer: 0 } : null;
+    titanIntroShown = false;
     if (boss) {
         levelObstacles.push({ x: boss.x, y: boss.y, width: 128, height: 150 });
         separateActorsFromObstacles();
@@ -7129,8 +7131,9 @@ function updateSecretBossRoom() {
     if (!room) return;
     const roomPlayer = room.querySelector<HTMLElement>(".portal-room-player");
     const roomWidth = room.clientWidth || 680;
-    const leftHeld = pressedKeys.has("arrowleft") || pressedKeys.has("a");
-    const rightHeld = pressedKeys.has("arrowright") || pressedKeys.has("d");
+    // Same bindings as the route: arrows, A/D, custom keys and the touch pad.
+    const leftHeld = controlKeysFor("left").some((key) => pressedKeys.has(key));
+    const rightHeld = controlKeysFor("right").some((key) => pressedKeys.has(key));
     if (leftHeld) playerX -= 5 * currentFrameScale * getMovementMultiplier();
     if (rightHeld) playerX += 5 * currentFrameScale * getMovementMultiplier();
     playerX = Math.max(24, Math.min(roomWidth - playerWidth - 24, playerX));
@@ -7157,7 +7160,8 @@ function updateSecretBossRoom() {
         const bossElement = room.querySelector<HTMLElement>(".void-warden");
         if (!secretBoss.defeated) {
             const chaseTarget = playerX + playerWidth / 2 - 64;
-            secretBoss.x += Math.sign(chaseTarget - secretBoss.x) * Math.min(Math.abs(chaseTarget - secretBoss.x), 1.2 * currentFrameScale);
+            const chaseSpeed = secretBoss.enraged ? 2.4 : 1.2;
+            secretBoss.x += Math.sign(chaseTarget - secretBoss.x) * Math.min(Math.abs(chaseTarget - secretBoss.x), chaseSpeed * currentFrameScale);
             secretBoss.x = Math.max(36, Math.min(roomWidth - 164, secretBoss.x));
             secretBoss.y = Math.max(54, secretRoomFloorY - SECRET_BOSS_HEIGHT - (playerY < secretRoomFloorY - 120 ? 34 : 0));
         }
@@ -7172,6 +7176,7 @@ function updateSecretBossRoom() {
                     const landedOnHead = verticalSpeed >= 0 && previousPlayerY + playerHeight <= bossBox.y + 18;
                     if (landedOnHead) {
                     damageSecretBoss();
+                    shakeGameFrame("heavy");
                     playerY = bossBox.y - playerHeight;
                     verticalSpeed = jumpPower * 0.65;
                     jumpCount = 1;
@@ -7234,12 +7239,23 @@ function damageSecretBoss() {
     const bossElement = room?.querySelector(".void-warden");
     bossElement?.classList.add("hit");
     globalThis.setTimeout(() => bossElement?.classList.remove("hit"), 180);
+    shakeGameFrame("light");
+    const bar = room?.querySelector<HTMLElement>(".portal-boss-bar > i");
+    if (bar) bar.style.width = `${Math.max(0, secretBoss.health / secretBoss.maxHealth * 100)}%`;
     if (secretBoss.health > 0) {
         const healthLabel = room?.querySelector<HTMLElement>(".portal-boss-health");
         if (healthLabel) healthLabel.textContent = `${secretBoss.health} HITS LEFT`;
         statusLabel.textContent = `Void Warden damaged. ${secretBoss.health} hit remaining.`;
+        if (!secretBoss.enraged && secretBoss.health <= secretBoss.maxHealth / 2) {
+            secretBoss.enraged = true;
+            bossElement?.classList.add("enraged");
+            room?.classList.add("warden-enraged");
+            showBossWarning("VOID WARDEN ENRAGED", "It hunts faster and fires in spreads");
+            shakeGameFrame("heavy");
+        }
         return;
     }
+    shakeGameFrame("heavy");
     secretBoss.defeated = true;
     recordKill("boss");
     bossElement?.classList.add("defeated");
@@ -7733,7 +7749,7 @@ function createGameShell() {
     areaLabel.textContent = `AREA / ${isChristmasLevel(levels[currentLevel]) ? "CHRISTMAS ORBIT" : isFlippedPlanetLevel() ? "PRESTIGE ORBIT" : "NORMAL ORBIT"}`;
     hud.append(claimLabel, levelLabel, areaLabel);
     timerLabel.className = "run-timer"; timerLabel.textContent = "00:00.000"; hud.append(timerLabel);
-    if (boss) { bossLabel.className = "boss-hud"; bossLabel.textContent = `TITAN ${boss.health}/${boss.maxHealth}`; hud.append(bossLabel); }
+    if (boss) { bossLabel.className = "boss-hud"; renderTitanHealth(); hud.append(bossLabel); }
     const currency = document.createElement("span");
     currency.className = "asteroid-currency";
     currency.textContent = `NORMAL ${asteroidsClaimed} / SPECIAL ${specialAsteroids}`;
@@ -7863,7 +7879,8 @@ createLevelKeyObject();
     const bossUnlocked = !levelKey || levelKey.collected || levels[currentLevel].secret;
     if (boss && bossUnlocked) { 
         const element = document.createElement("div"); 
-        element.className = `boss${boss.defeated ? " defeated" : ""}`;
+        element.className = `boss${boss.defeated ? " defeated" : ""}${boss.enraged ? " enraged" : ""}`;
+        decorateEnemy(element, "titan");
         element.style.left = `${boss.x}px`; 
         element.style.top = `${boss.y}px`; 
         world.append(element); 
@@ -7956,7 +7973,9 @@ function startPortalTransit(target: number, secretId?: string) {
     const room = document.createElement("section");
     room.className = "portal-key-room secret-boss-room";
     room.setAttribute("aria-live", "polite");
-    room.innerHTML = `<div class="portal-key-room-warp"></div><div class="portal-room-boundary"></div><div class="portal-room-floor"></div><div class="portal-key-chamber"><p>PORTAL KEY ARENA</p><b>DEFEAT THE VOID WARDEN</b><div class="portal-key-room-key">⚿</div><small class="portal-boss-health">12 HITS LEFT / JUMP ON ITS HEAD OR USE CANNON</small></div>`;
+    // The arena is its own world, like the flipped route: it fills the whole
+    // game view instead of floating over the route as a window.
+    room.innerHTML = `<div class="portal-room-sky" aria-hidden="true"><i></i><i></i><i></i></div><div class="portal-key-room-warp"></div><div class="portal-room-ceiling"></div><div class="portal-room-floor"></div><div class="portal-key-chamber"><p>PORTAL KEY ARENA</p><b>DEFEAT THE VOID WARDEN</b><i class="portal-boss-bar" aria-hidden="true"><i style="width:100%"></i></i><div class="portal-key-room-key">⚿</div><small class="portal-boss-health">12 HITS LEFT / JUMP ON ITS HEAD OR USE CANNON</small></div>`;
     const roomPlayer = document.createElement("div");
     roomPlayer.className = `portal-room-player player ${avatar.cssArt || avatar.image || skin.image ? "" : `ship-${skin.shape}`} avatar-${selectedAvatar}`;
     roomPlayer.style.setProperty("--ship-color", selectedShipColor);
@@ -7980,6 +7999,8 @@ function startPortalTransit(target: number, secretId?: string) {
     room.classList.add("has-secret-boss");
     roomPlayer.style.transform = `translate(${playerX}px, ${playerY}px)`;
     updateTrail(false);
+    showBossWarning("VOID WARDEN", "Land on its head, dive with Down, or use cannon fire");
+    shakeGameFrame("heavy");
 }
 
 function exitSecretBossRoom() {
@@ -8210,6 +8231,7 @@ function moveLeft(distance = 38) {
     const now = performance.now();
     if (now - lastManualMovementAt < 55) return;
     lastManualMovementAt = now;
+    if (secretBossRoomActive) { playerX -= Math.min(distance, 16) * getMovementMultiplier(); return; }
     movePlayerHorizontally(-Math.min(distance, 16) * getMovementMultiplier());
     updatePlayerPosition();
 }
@@ -8217,6 +8239,7 @@ function moveRight(distance = 38) {
     const now = performance.now();
     if (now - lastManualMovementAt < 55) return;
     lastManualMovementAt = now;
+    if (secretBossRoomActive) { playerX += Math.min(distance, 16) * getMovementMultiplier(); return; }
     movePlayerHorizontally(Math.min(distance, 16) * getMovementMultiplier());
     updatePlayerPosition();
 }
@@ -8246,6 +8269,11 @@ function applyGravityPull(frameScale: number) {
     playerY += Math.max(-0.85, Math.min(0.85, offsetY * verticalStrength)) * frameScale;
 }
 function moveDown(distance = 36) {
+    if (secretBossRoomActive) {
+        // In the arena Down is a dive: drop fast onto the Void Warden's head.
+        if (playerY < secretRoomFloorY) verticalSpeed = Math.max(verticalSpeed, 9);
+        return;
+    }
     if (portalTravelInProgress) return;
     const now = performance.now();
     const doubleDown = now - lastDownPressAt < 300;
@@ -8407,7 +8435,15 @@ function startGameLoop(timestamp = performance.now()) {
     const titanCoreInterval = Math.max(15, Math.round(projectileInterval * getEnemyProfile("titanCore").attackIntervalMultiplier));
     levelEnemies.forEach((enemy) => advanceEnemyAttack(enemy, 48, sentryInterval, () => fireProjectile(enemy)));
     levelMiniBosses.forEach((miniBoss) => advanceEnemyAttack(miniBoss, 70, darkKnightInterval, () => fireMiniBossProjectile(miniBoss)));
-    if (boss) advanceEnemyAttack(boss, 128, titanCoreInterval, fireBossProjectile);
+    if (boss) {
+        // Enraged, the Titan attacks faster and mixes spreads with floor shockwaves.
+        advanceEnemyAttack(boss, 128, boss.enraged ? Math.max(15, Math.round(titanCoreInterval * 0.6)) : titanCoreInterval, fireTitanAttack);
+        if (!titanIntroShown && !boss.defeated && gameStarted && document.querySelector("#game-world .boss") && enemyCanSeePlayer(boss.x, 128)) {
+            titanIntroShown = true;
+            showBossWarning("TITAN CORE", "Stomp its head or blast it with cannon fire");
+            shakeGameFrame("heavy");
+        }
+    }
     trailMovementFrames = Math.max(0, trailMovementFrames - currentFrameScale);
     if (lastJumpDirection !== 0) { trailDirection = lastJumpDirection; trailActive = true; trailPositions = []; lastJumpDirection = 0; }
     const airborne = Math.abs(verticalSpeed) > .2;
@@ -8492,7 +8528,27 @@ function fireProjectile(enemy: Enemy) {
     const startX = enemy.x + 18, startY = enemy.y + 25, directionX = playerX + 24 - startX, directionY = playerY + 28 - startY, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div");
     element.className = "projectile"; world.append(element); const speed = getEnemyProfile("sentry").projectileSpeed; projectiles.push({ x: startX, y: startY, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" });
 }
-function fireBossProjectile() { if (!boss) return; playSound("enemy"); const directionX = playerX + 24 - boss.x, directionY = playerY + 28 - boss.y, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div"); element.className = "boss-projectile"; world.append(element); const speed = getEnemyProfile("titanCore").projectileSpeed; projectiles.push({ x: boss.x, y: boss.y + 50, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" }); }
+function fireBossProjectile(spread = 0) { if (!boss) return; playSound("enemy"); const directionX = playerX + 24 - boss.x, directionY = playerY + 28 - boss.y, angle = Math.atan2(directionY, directionX) + spread, element = document.createElement("div"); element.className = "boss-projectile"; world.append(element); const speed = getEnemyProfile("titanCore").projectileSpeed; projectiles.push({ x: boss.x, y: boss.y + 50, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, element, owner: "enemy" }); }
+function fireTitanAttack() {
+    if (!boss || boss.defeated) return;
+    boss.attackCount = (boss.attackCount ?? 0) + 1;
+    if (!boss.enraged) { fireBossProjectile(); return; }
+    if (boss.attackCount % 2 === 0) { fireTitanShockwave(); return; }
+    [-0.22, 0, 0.22].forEach((spread) => fireBossProjectile(spread));
+}
+/** A wave that rolls along the floor toward the ship: jump over it. */
+function fireTitanShockwave() {
+    if (!boss || boss.defeated) return;
+    playSound("explode");
+    shakeGameFrame("light");
+    document.querySelector("#game-world .boss")?.classList.add("slam");
+    globalThis.setTimeout(() => document.querySelector("#game-world .boss")?.classList.remove("slam"), 320);
+    const element = document.createElement("div");
+    element.className = "boss-projectile titan-shockwave";
+    world.append(element);
+    const speed = Math.max(3.5, getEnemyProfile("titanCore").projectileSpeed * 0.85);
+    projectiles.push({ x: boss.x - 16, y: FLOOR_Y + 34, vx: -speed, vy: 0, angle: 0, element, owner: "enemy" });
+}
 function fireMiniBossProjectile(miniBoss: MiniBoss) { if (miniBoss.defeated) return; playSound("enemy"); const directionX = playerX + 24 - miniBoss.x, directionY = playerY + 28 - miniBoss.y, distance = Math.max(1, Math.hypot(directionX, directionY)), element = document.createElement("div"); element.className = "mini-projectile"; world.append(element); const speed = getEnemyProfile("darkKnight").projectileSpeed; projectiles.push({ x: miniBoss.x, y: miniBoss.y + 36, vx: directionX / distance * speed, vy: directionY / distance * speed, element, owner: "enemy" }); }
 function createTrail(visible = true) {
     const trail = trails[selectedTrail] ?? trails[0];
@@ -8607,10 +8663,14 @@ function updateProjectiles() {
                 statusLabel.textContent = "Shield absorbed the impact.";
                 return false;
             }
-            showGameOver("A sentry round cracked your hull.");
+            const shotBy = projectile.element.classList;
+            showGameOver(shotBy.contains("titan-shockwave") ? "The Titan's shockwave cracked your hull."
+                : shotBy.contains("secret-boss-projectile") ? "A Void Warden bolt cracked your hull."
+                : shotBy.contains("boss-projectile") ? "Titan Core fire cracked your hull."
+                : "A sentry round cracked your hull.");
             return false;
         }
-        if (projectile.x < playerX - 700 || projectile.x > playerX + 700 || projectile.y < -100 || projectile.y > 500) {
+        if (projectile.x < playerX - 700 || projectile.x > playerX + 700 || projectile.y < -100 || projectile.y > 620) {
             projectile.element.remove();
             return false;
         }
@@ -8842,16 +8902,7 @@ if (portalTravelInProgress) return;
             : asteroid.present ? "Present secured for the winter wheel." : asteroid.special ? "Special asteroid secured. Spend it in the roll wheel." : "Asteroid claimed. This one is secured permanently.";
         document.querySelectorAll(".asteroid")[index]?.classList.add("claimed");
     } });
-    if (boss && playerX > boss.x - 120 && !boss.defeated) {
-        if (isStarContactDamageActive()) {
-            while (boss && !boss.defeated) damageBoss();
-            statusLabel.textContent = "Rainbow Star shattered the Titan Core on contact.";
-        } else {
-            playerX = boss.x - 125;
-            statusLabel.textContent = "Titan Core blocks the beacon. Claim asteroids to break it.";
-            updatePlayerPosition();
-        }
-    }
+    if (boss && !boss.defeated) updateTitanContact();
     // The ship must physically overlap the beacon. Reaching a broad x-range
     // was enough for rapid right-inputs to finish a route before its end.
     const beaconBox = {
@@ -8864,6 +8915,43 @@ if (portalTravelInProgress) return;
     const isPrestigeLevel = levels[currentLevel].prestige === true;
     const hasWinKey = isPrestigeLevel ? flippedRouteKeyCollected : (!endGoalLocked);
     if (!inFlippedRoute && intersects(playerBox(), beaconBox) && gameStarted && (!boss || boss.defeated) && hasWinKey) showWinScreen();
+}
+
+function updateTitanContact() {
+    if (!boss || boss.defeated) return;
+    const titanBox = { x: boss.x, y: boss.y, width: 128, height: 150 };
+    if (isStarContactDamageActive() && (intersects(playerBox(), titanBox) || playerX > boss.x)) {
+        while (boss && !boss.defeated) damageBoss();
+        statusLabel.textContent = "Rainbow Star shattered the Titan Core on contact.";
+        return;
+    }
+    const ship = playerBox();
+    const previousBottom = previousPlayerY + playerHitboxInsetY + playerHitboxHeight;
+    const overHead = ship.x + ship.width > titanBox.x + 4 && ship.x < titanBox.x + titanBox.width - 4;
+    if (!shipFlipped && overHead && verticalSpeed >= 0 && previousBottom <= titanBox.y + 18 && ship.y + ship.height >= titanBox.y) {
+        // Landing on the Titan's head is a stomp: one hit, and a bounce back up.
+        playerY = titanBox.y - playerHitboxInsetY - playerHitboxHeight;
+        verticalSpeed = jumpPower * 0.8;
+        jumpCount = 1;
+        playerLabel.classList.add("ground-pound");
+        globalThis.setTimeout(() => playerLabel.classList.remove("ground-pound"), 180);
+        damageBoss();
+        if (boss && !boss.defeated) statusLabel.textContent = `Titan Core stomped! ${boss.health} hit${boss.health === 1 ? "" : "s"} left.`;
+        shakeGameFrame("heavy");
+        updatePlayerPosition();
+        return;
+    }
+    // The Titan still guards the beacon: the ship can ride over its head, never past it.
+    const farthestX = titanBox.x + titanBox.width - playerHitboxInsetX - playerHitboxWidth;
+    if (playerX > farthestX) playerX = farthestX;
+    if (intersects(playerBox(), titanBox)) {
+        playerX = Math.max(20, titanBox.x - playerHitboxInsetX - playerHitboxWidth - 28);
+        shakeGameFrame("light");
+        if (isStarInvincible()) statusLabel.textContent = "Rainbow Star absorbed the Titan Core impact.";
+        else if (shieldCharges > 0) { shieldCharges--; statusLabel.textContent = "Shield absorbed the Titan Core impact. Land on its head!"; }
+        else { showGameOver("The Titan Core slammed into your hull."); return; }
+    }
+    updatePlayerPosition();
 }
 
 function activatePowerup(kind: PowerupKind) {
@@ -8933,7 +9021,67 @@ function updatePowerupHud() {
     }); 
     playerLabel.classList.toggle("shielded", shieldCharges > 0); 
 }
-function damageBoss() { if (!boss || boss.defeated) return; boss.health--; bossLabel.textContent = `TITAN ${boss.health}/${boss.maxHealth}`; const bossElement = document.querySelector(".boss"); bossElement?.classList.add("hit"); globalThis.setTimeout(() => bossElement?.classList.remove("hit"), 180); if (boss.health <= 0) { boss.defeated = true; recordKill("boss"); bossElement?.classList.add("defeated"); createEnemyExplosion(world, boss.x + 64, boss.y + 75, "#ed7657"); statusLabel.textContent = "Titan Core shattered. Reach the beacon for your reward."; } }
+function renderTitanHealth() {
+    if (!boss) return;
+    const percent = Math.max(0, Math.min(100, boss.health / Math.max(1, boss.maxHealth) * 100));
+    bossLabel.classList.toggle("enraged", Boolean(boss.enraged) && !boss.defeated);
+    bossLabel.innerHTML = `<span>TITAN</span><i class="boss-health-bar" aria-hidden="true"><i style="width:${percent}%"></i></i><span>${Math.max(0, boss.health)}/${boss.maxHealth}</span>`;
+    bossLabel.setAttribute("aria-label", `Titan Core ${Math.max(0, boss.health)} of ${boss.maxHealth} health`);
+}
+function damageBoss() {
+    if (!boss || boss.defeated) return;
+    boss.health--;
+    const bossElement = document.querySelector("#game-world .boss");
+    bossElement?.classList.add("hit");
+    globalThis.setTimeout(() => bossElement?.classList.remove("hit"), 180);
+    shakeGameFrame("light");
+    if (boss.health <= 0) {
+        boss.defeated = true;
+        renderTitanHealth();
+        recordKill("boss");
+        bossElement?.classList.add("defeated");
+        createEnemyExplosion(world, boss.x + 64, boss.y + 75, "#ed7657");
+        shakeGameFrame("heavy");
+        statusLabel.textContent = "Titan Core shattered. Reach the beacon for your reward.";
+        return;
+    }
+    if (!boss.enraged && boss.health <= boss.maxHealth / 2) {
+        boss.enraged = true;
+        boss.attackTimer = 0;
+        bossElement?.classList.add("enraged");
+        showBossWarning("TITAN CORE ENRAGED", "Faster fire. Jump the shockwaves");
+        shakeGameFrame("heavy");
+    }
+    renderTitanHealth();
+}
+
+function shakeGameFrame(strength: "light" | "heavy" = "light") {
+    if (reducedEffects) return;
+    const frame = document.querySelector<HTMLElement>(".game-frame");
+    if (!frame) return;
+    frame.classList.remove("boss-shake-light", "boss-shake-heavy");
+    void frame.offsetWidth;
+    frame.classList.add(`boss-shake-${strength}`);
+    globalThis.setTimeout(() => frame.classList.remove(`boss-shake-${strength}`), strength === "heavy" ? 460 : 240);
+}
+
+function showBossWarning(name: string, subtitle: string) {
+    const frame = document.querySelector(".game-frame");
+    if (!frame) return;
+    frame.querySelector(".boss-warning")?.remove();
+    const banner = document.createElement("div");
+    banner.className = "boss-warning";
+    banner.setAttribute("role", "status");
+    const label = document.createElement("span");
+    label.textContent = "WARNING";
+    const title = document.createElement("b");
+    title.textContent = name;
+    const detail = document.createElement("small");
+    detail.textContent = subtitle;
+    banner.append(label, title, detail);
+    frame.append(banner);
+    globalThis.setTimeout(() => banner.remove(), 2100);
+}
 
 function isNormalLevel(level: Level) { return !level.holiday && !level.secret && !level.prestige && !level.customId && !level.localOnly; }
 function getNormalLevelIndices() { return levels.flatMap((level, index) => isNormalLevel(level) ? [index] : []); }

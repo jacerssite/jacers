@@ -670,10 +670,11 @@ body #game-world.flipped-route { background: linear-gradient(180deg, #5b3285 0%,
 .game-frame .portal::before, .game-frame .secret-portal::before { position: absolute; inset: 9px; content: ''; border: 2px solid #6ecbff; border-radius: 12%; box-shadow: inset 0 0 12px #6ecbff, 0 0 12px #6ecbff; }
 .game-frame .portal, .game-frame .secret-portal { text-shadow: 0 0 8px #fff; }
 .game-frame .portal::after, .game-frame .secret-portal::after { position: absolute; inset: -8px; content: ''; border: 2px solid #f6c46e; border-radius: 22%; opacity: .7; }
-.portal-key-room { position: absolute; z-index: 20; top: 50%; left: 50%; width: min(680px, calc(100% - 32px)); height: min(360px, calc(100% - 32px)); overflow: hidden; border: 2px solid #d9b8ff; border-radius: 8px; background: radial-gradient(ellipse at 50% 35%, #38275c 0%, #172238 76%); box-shadow: 0 0 0 6px #6ecbff33, 0 0 42px #f58bff99, inset 0 0 36px #101b2b; transform: translate(-50%, -50%); pointer-events: none; animation: portal-room-in .26s ease-out both; }
+.portal-key-room { position: absolute; z-index: 20; inset: 0; overflow: hidden; border-radius: inherit; background: radial-gradient(ellipse at 50% 120%, #6ecbff40 0 18%, transparent 46%), radial-gradient(ellipse at 50% 32%, #4a2d78 0%, #26164a 48%, #0c1124 100%); box-shadow: inset 0 0 80px #05081a; pointer-events: none; animation: portal-room-in .42s ease-out both; }
 .portal-key-room-warp { position: absolute; top: 48px; left: 50%; width: min(300px, 65%); aspect-ratio: 1; border: 8px solid #b991ff66; border-radius: 50%; box-shadow: 0 0 34px #f58bff99, inset 0 0 36px #6ecbff88; transform: translateX(-50%); animation: portal-room-warp .85s linear infinite; }
 .portal-room-boundary { position: absolute; inset: 12px; border: 2px solid #d9b8ff66; box-shadow: inset 0 0 0 2px #6ecbff33; }
-.portal-room-floor { position: absolute; right: 16px; bottom: 24px; left: 16px; height: 3px; background: #f6c46e; box-shadow: 0 0 16px #f6c46e; }
+.portal-room-floor { position: absolute; right: 0; bottom: 0; left: 0; height: 24px; border-top: 3px solid #f6c46e; background: repeating-linear-gradient(135deg, #2b1a4f 0 14px, #3a2366 14px 28px); box-shadow: 0 -6px 22px #f6c46e66; }
+.portal-room-ceiling { position: absolute; top: 0; right: 0; left: 0; height: 10px; border-bottom: 2px solid #d9b8ff; background: #1a1036; box-shadow: 0 6px 22px #b991ff55; }
 .portal-room-player { position: absolute; z-index: 8; width: 48px; height: 58px; border: 3px solid #f4f3cf; border-radius: 52% 52% 45% 45%; background: #ed7657; box-shadow: 0 0 0 5px #ed765733, 0 8px 18px #101b2b88; transform: translate(0, 0); }
 .portal-boss-room-active > .player { opacity: 0; }
 .portal-key-room .boss { z-index: 7; height: 120px; animation: none; }
@@ -2601,3 +2602,51 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 @keyframes infinity-flow { to { stroke-dashoffset: -40; } }
 #game-world.reduced-effects .ship-art-inline svg *, .reduce-ui-motion .ship-art-inline svg * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .ship-art-inline svg * { animation: none !important; } }
+
+
+/* Portal arena: a separate world, like the flipped route */
+.portal-room-sky { position: absolute; inset: 0; overflow: hidden; }
+.portal-room-sky i { position: absolute; inset: -50% 0 0; background: radial-gradient(circle at 12% 30%, #fff 0 1px, transparent 2px), radial-gradient(circle at 38% 72%, #dff7ff 0 1px, transparent 2px), radial-gradient(circle at 66% 18%, #fff 0 1.5px, transparent 2.5px), radial-gradient(circle at 84% 58%, #f58bff 0 1px, transparent 2px); background-size: 220px 160px; opacity: .7; animation: portal-sky-drift 9s linear infinite; }
+.portal-room-sky i:nth-child(2) { background-size: 310px 210px; opacity: .45; animation-duration: 15s; }
+.portal-room-sky i:nth-child(3) { inset: 0; background: radial-gradient(ellipse at 50% 55%, #b991ff26 0 22%, transparent 55%); animation: portal-sky-pulse 3.2s ease-in-out infinite; }
+.portal-key-room::after { position: absolute; inset: 0; z-index: 30; content: ""; background: radial-gradient(circle at 50% 50%, #fff 0 10%, #dff7ff 30%, transparent 70%); opacity: 0; animation: portal-arrive-flash .55s ease-out; pointer-events: none; }
+.portal-key-room-warp { top: 50%; width: min(420px, 70%); opacity: .55; transform: translate(-50%, -50%); animation: portal-arena-warp 6s linear infinite; }
+.portal-key-room.warden-enraged { background: radial-gradient(ellipse at 50% 120%, #ff5b5040 0 18%, transparent 46%), radial-gradient(ellipse at 50% 32%, #5a1f52 0%, #2e1238 48%, #110a1c 100%); }
+.portal-key-room.warden-enraged .portal-key-room-warp { border-color: #ff5b5088; animation-duration: 2.4s; }
+.portal-boss-bar, .boss-health-bar { position: relative; display: block; overflow: hidden; height: 6px; border: 1px solid #ffffff55; border-radius: 999px; background: #0b0f1d; }
+.portal-boss-bar { width: 200px; }
+.portal-boss-bar > i, .boss-health-bar > i { position: absolute; inset: 0 auto 0 0; display: block; background: linear-gradient(90deg, #6ecbff, #b991ff); box-shadow: 0 0 10px #6ecbff; transition: width .25s ease-out; }
+.warden-enraged .portal-boss-bar > i { background: linear-gradient(90deg, #ff5b50, #f58bff); box-shadow: 0 0 10px #ff5b50; }
+.boss-hud { display: inline-flex; align-items: center; gap: 6px; }
+.boss-health-bar { width: 84px; }
+.boss-health-bar > i { background: linear-gradient(90deg, #ed7657, #f58bff); box-shadow: 0 0 8px #f58bff; }
+.boss-hud.enraged { color: #ff7a6b; animation: boss-hud-alarm .7s ease-in-out infinite alternate; }
+.boss-hud.enraged .boss-health-bar > i { background: linear-gradient(90deg, #ff3b3b, #ffb05a); }
+
+/* Boss intensity: warnings, rage, shockwaves and screen shake */
+.boss-warning { position: absolute; z-index: 40; top: 34%; left: 50%; display: grid; justify-items: center; gap: 2px; padding: 10px 26px; border-block: 2px solid #ff5b50; color: #fff; background: linear-gradient(90deg, transparent, #2a0c16e6 18% 82%, transparent); text-align: center; transform: translateX(-50%); pointer-events: none; animation: boss-warning-in 2.1s ease-out both; }
+.boss-warning span { color: #ff7a6b; font: 700 .62rem 'DM Mono', monospace; letter-spacing: 6px; animation: boss-warning-blink .3s steps(2) 4; }
+.boss-warning b { font: 800 1.35rem 'Space Grotesk', sans-serif; letter-spacing: 3px; text-shadow: 0 0 14px #ff5b50; white-space: nowrap; }
+.boss-warning small { color: #ffd9d2; font: .58rem 'DM Mono', monospace; letter-spacing: 1px; }
+#game-world .boss.enraged { filter: drop-shadow(0 0 14px #ff3b3b) saturate(1.4); animation-duration: 1.1s; }
+#game-world .boss.enraged.hit { filter: brightness(2.2); }
+#game-world .boss.slam { transform: translateY(8px) scaleY(.94); transition: transform .12s ease-in; }
+.boss.void-warden.enraged { filter: drop-shadow(0 0 16px #ff5b50) hue-rotate(-40deg); }
+.titan-shockwave { width: 44px; height: 22px; border: 0; border-radius: 50% 50% 6px 6px; background: radial-gradient(ellipse at 50% 100%, #fff3bd 0 20%, #ffb05a 45%, #ff5b5000 72%); box-shadow: 0 0 18px #ff805c, 0 4px 0 #ff5b50; margin-top: -6px; animation: shockwave-flicker .16s linear infinite alternate; }
+.game-frame.boss-shake-light > #game-world { animation: boss-shake-light .24s linear; }
+.game-frame.boss-shake-light > .portal-key-room { animation: portal-room-in .42s ease-out both, boss-shake-light .24s linear; }
+.game-frame.boss-shake-heavy > #game-world { animation: boss-shake-heavy .46s linear; }
+.game-frame.boss-shake-heavy > .portal-key-room { animation: portal-room-in .42s ease-out both, boss-shake-heavy .46s linear; }
+@keyframes boss-shake-light { 0%, 100% { translate: 0 0; } 25% { translate: -3px 2px; } 50% { translate: 3px -2px; } 75% { translate: -2px -1px; } }
+@keyframes boss-shake-heavy { 0%, 100% { translate: 0 0; } 10% { translate: -8px 4px; } 25% { translate: 7px -5px; } 40% { translate: -6px -3px; } 55% { translate: 5px 4px; } 70% { translate: -3px 2px; } 85% { translate: 2px -1px; } }
+@keyframes boss-warning-in { 0% { opacity: 0; transform: translateX(-50%) scale(1.3); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 82% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) translateY(-10px); } }
+@keyframes boss-warning-blink { 50% { opacity: 0; } }
+@keyframes boss-hud-alarm { to { text-shadow: 0 0 10px #ff3b3b; } }
+@keyframes shockwave-flicker { to { filter: brightness(1.35); transform-origin: bottom; } }
+@keyframes portal-sky-drift { to { transform: translateY(50%); } }
+@keyframes portal-sky-pulse { 50% { opacity: .55; transform: scale(1.08); } }
+@keyframes portal-arrive-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes portal-arena-warp { to { transform: translate(-50%, -50%) rotate(360deg); } }
+#game-world.reduced-effects ~ .portal-key-room *, .reduce-ui-motion .portal-key-room *, .reduce-ui-motion .boss-warning, .reduce-ui-motion .boss-warning span, .reduce-ui-motion .boss-hud.enraged, #game-world.reduced-effects .titan-shockwave { animation: none !important; }
+#game-world.reduced-effects ~ .portal-key-room::after, .reduce-ui-motion .portal-key-room::after { display: none; }
+@media (prefers-reduced-motion: reduce) { .portal-key-room *, .portal-key-room::after, .boss-warning, .boss-warning span, .boss-hud.enraged, .titan-shockwave, .game-frame > #game-world, .game-frame > .portal-key-room { animation: none !important; } }
