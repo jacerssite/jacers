@@ -158,6 +158,7 @@ let planetTransitionInProgress = false;
 let secretBossRoomActive = false;
 let titanIntroShown = false;
 let sentryAimVX = 0;
+let lastPointerWasTouch = false;
 let sentryAimLastX = 0;
 let secretBoss: Boss | null = null;
 let currentSecretPortalTarget: string | null = null;
@@ -7147,6 +7148,8 @@ function updateSecretBossRoom() {
     if (playerY >= secretRoomFloorY) { playerY = secretRoomFloorY; verticalSpeed = 0; jumpCount = 0; }
     if (playerY < 12) { playerY = 12; verticalSpeed = 0; }
     if (roomPlayer) roomPlayer.style.transform = `translate(${playerX}px, ${playerY}px)`;
+    const roomGun = roomPlayer?.querySelector<HTMLElement>(".ship-gun");
+    if (roomGun) roomGun.style.transform = `rotate(${getShotAngle()}rad)`;
     playerShotTimer = Math.max(0, playerShotTimer - currentFrameScale);
     boostTimer = Math.max(0, boostTimer - currentFrameScale);
     cannonTimer = cannonTimer === Number.POSITIVE_INFINITY ? cannonTimer : Math.max(0, cannonTimer - currentFrameScale);
@@ -8504,6 +8507,7 @@ function updateMouseAim(event: PointerEvent) {
     const bounds = frame.getBoundingClientRect();
     mouseAim = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
     hasMouseAim = true;
+    lastPointerWasTouch = event.pointerType === "touch";
     updateGunAim();
 }
 function getMouseAimWorldPosition() {
@@ -8511,11 +8515,50 @@ function getMouseAimWorldPosition() {
     if (secretBossRoomActive) return { x: mouseAim.x, y: mouseAim.y };
     return { x: mouseAim.x / worldScale + cameraOffset, y: mouseAim.y / worldScale };
 }
-function updateGunAim() {
+/** Touch screens get full auto-aim; mouse and keyboard players get a slight assist. */
+let coarsePointerQuery: MediaQueryList | null | undefined;
+function usesAutoAim() {
+    if (coarsePointerQuery === undefined) coarsePointerQuery = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : null;
+    return Boolean(coarsePointerQuery?.matches) || lastPointerWasTouch;
+}
+const AIM_ASSIST_CONE = 0.16; // about 9 degrees either side of where the player aims
+const AIM_ASSIST_PULL = 0.7;
+const AIM_RANGE = 760;
+function getAimTargets() {
+    if (secretBossRoomActive) return secretBoss && !secretBoss.defeated ? [{ x: secretBoss.x + 64, y: secretBoss.y + SECRET_BOSS_HEIGHT / 2 }] : [];
+    const cameraOffset = Math.max(0, playerX - 180);
+    const viewWidth = (world.parentElement?.clientWidth || globalThis.innerWidth) / (worldScale || 1);
+    const onScreen = (x: number) => x >= cameraOffset - 20 && x <= cameraOffset + viewWidth + 20;
+    const targets: { x: number; y: number }[] = [];
+    levelEnemies.forEach((enemy) => { if (!enemy.defeated && onScreen(enemy.x + 24)) targets.push({ x: enemy.x + 24, y: enemy.y + 24 }); });
+    levelMiniBosses.forEach((miniBoss) => { if (!miniBoss.defeated && onScreen(miniBoss.x + 35)) targets.push({ x: miniBoss.x + 35, y: miniBoss.y + 35 }); });
+    if (boss && !boss.defeated && world.querySelector(".boss") && onScreen(boss.x + 64)) targets.push({ x: boss.x + 64, y: boss.y + 75 });
+    return targets;
+}
+function wrapAngle(angle: number) { return Math.atan2(Math.sin(angle), Math.cos(angle)); }
+function getShotAngle() {
     const centerX = playerX + playerWidth / 2;
     const centerY = playerY + playerHeight / 2;
+    const targets = getAimTargets().filter((target) => Math.hypot(target.x - centerX, target.y - centerY) <= AIM_RANGE);
+    const autoAim = usesAutoAim();
+    if (autoAim && targets.length) {
+        const nearest = targets.reduce((best, target) => Math.hypot(target.x - centerX, target.y - centerY) < Math.hypot(best.x - centerX, best.y - centerY) ? target : best);
+        return Math.atan2(nearest.y - centerY, nearest.x - centerX);
+    }
     const aim = getMouseAimWorldPosition();
     const angle = hasMouseAim ? Math.atan2(aim.y - centerY, aim.x - centerX) : 0;
+    if (autoAim) return angle;
+    // Slight assist: only bend the shot when the player is already aiming close to a target.
+    let assisted: number | null = null;
+    let closest = AIM_ASSIST_CONE;
+    targets.forEach((target) => {
+        const difference = Math.abs(wrapAngle(Math.atan2(target.y - centerY, target.x - centerX) - angle));
+        if (difference < closest) { closest = difference; assisted = Math.atan2(target.y - centerY, target.x - centerX); }
+    });
+    return assisted === null ? angle : angle + wrapAngle(assisted - angle) * AIM_ASSIST_PULL;
+}
+function updateGunAim() {
+    const angle = getShotAngle();
     const gun = playerLabel.querySelector<HTMLElement>(".ship-gun");
     if (gun) gun.style.transform = `rotate(${angle - (shipFlipped ? Math.PI : 0)}rad)`;
 }
@@ -8541,11 +8584,10 @@ function shoot() {
 function firePlayerProjectile(container: HTMLElement) {
     const centerX = playerX + playerWidth / 2;
     const centerY = playerY + playerHeight / 2;
-    const aim = getMouseAimWorldPosition();
-    const directionX = hasMouseAim ? aim.x - centerX : 1;
-    const directionY = hasMouseAim ? aim.y - centerY : 0;
-    const distance = Math.max(1, Math.hypot(directionX, directionY));
-    const angle = Math.atan2(directionY, directionX);
+    const angle = getShotAngle();
+    const directionX = Math.cos(angle);
+    const directionY = Math.sin(angle);
+    const distance = 1;
     const originX = centerX + Math.cos(angle) * 24;
     const originY = centerY + Math.sin(angle) * 24;
     const element = document.createElement("div");
