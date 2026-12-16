@@ -2417,7 +2417,8 @@ test("the portal arena fills the game view and takes every movement key", async 
 });
 
 test("landing on the Titan's head damages it and bounces the ship", async () => {
-  const titanRoute = { name: "Vega Outpost", briefing: "Titan test.", length: 8, asteroids: [6], walls: [], enemies: [], spikes: [], gravity: [], boss: true, bossIndex: 2 };
+  // Hazards sit well past the Titan: sparse routes are auto-filled, which put a sentry under it.
+  const titanRoute = { name: "Vega Outpost", briefing: "Titan test.", length: 14, asteroids: [7], walls: [11, 12], enemies: [9, 10], spikes: [8], gravity: [], boss: true, bossIndex: 3 };
   const { dom, document, window, errors } = await createPage({
     "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: titanRoute } },
   });
@@ -2433,15 +2434,52 @@ test("landing on the Titan's head damages it and bounces the ship", async () => 
     const tap = (code) => { key("keydown", code); key("keyup", code); };
     const player = document.querySelector(".player");
     const readX = () => Number(player.style.transform.match(/translate\((-?[\d.]+)px/)?.[1]);
+    const readY = () => Number(player.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    // Steer deliberately so frame timing can't decide the outcome: run up,
+    // climb straight up clear of the head (top at y 205, left edge x 680), drift over it, then drop.
     key("keydown", "ArrowRight");
-    await waitFor(() => readX() >= 340, "The ship did not reach the Titan", 3000);
-    tap("Space");
-    await delay(120);
-    tap("Space");
-    await waitFor(() => hud.textContent !== startHealth, "Landing on the Titan did not damage it", 3000);
+    await waitFor(() => readX() >= 500, "The ship did not reach the Titan", 3000);
     key("keyup", "ArrowRight");
+    tap("Space");
+    await delay(140);
+    tap("Space");
+    await waitFor(() => readY() < 140, "The double jump did not clear the Titan's head", 2000);
+    key("keydown", "ArrowRight");
+    await waitFor(() => readX() >= 680 || hud.textContent !== startHealth, "The ship did not get over the Titan", 2000);
+    key("keyup", "ArrowRight");
+    await waitFor(() => hud.textContent !== startHealth, "Landing on the Titan did not damage it", 3000);
     assert.equal(document.querySelector(".game-over-screen"), null, "A stomp does not end the run");
     assert.match(document.body.textContent, /Titan Core stomped|TITAN CORE/);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("a Dark Knight shows its health, warns new pilots and glows before it fires", async () => {
+  const knightRoute = { name: "Vega Outpost", briefing: "Knight test.", length: 14, asteroids: [7], walls: [11, 12], enemies: [9, 10], spikes: [8], gravity: [], miniBosses: [3] };
+  const { dom, document, window, errors } = await createPage({
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: knightRoute } },
+  });
+  try {
+    await startFirstMission(document);
+    const knight = document.querySelector("#game-world .mini-boss.dark-knight");
+    assert.ok(knight, "The route has a Dark Knight");
+    const marks = knight.querySelectorAll(".knight-health i");
+    assert.ok(marks.length >= 2, "Each point of health has a mark");
+    assert.equal(knight.querySelectorAll(".knight-health i.lost").length, 0);
+    // Moving starts the run, which wakes the knight up.
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { code: "ArrowLeft" }));
+    await delay(60);
+    window.dispatchEvent(new window.KeyboardEvent("keyup", { code: "ArrowLeft" }));
+    await waitFor(() => document.querySelector(".boss-warning.knight-warning"), "The Dark Knight was not introduced");
+    assert.match(document.querySelector(".knight-warning").textContent, /DARK KNIGHT/);
+    let chargedBeforeShot = false;
+    await waitFor(() => {
+      if (knight.classList.contains("charging")) chargedBeforeShot = true;
+      return document.querySelector(".mini-projectile");
+    }, "The Dark Knight never fired", 5000);
+    assert.ok(chargedBeforeShot, "The knight glowed before its shot");
     assert.deepEqual(errors, []);
   } finally {
     dom.window.close();

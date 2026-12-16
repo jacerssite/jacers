@@ -2650,3 +2650,19 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 #game-world.reduced-effects ~ .portal-key-room *, .reduce-ui-motion .portal-key-room *, .reduce-ui-motion .boss-warning, .reduce-ui-motion .boss-warning span, .reduce-ui-motion .boss-hud.enraged, #game-world.reduced-effects .titan-shockwave { animation: none !important; }
 #game-world.reduced-effects ~ .portal-key-room::after, .reduce-ui-motion .portal-key-room::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .portal-key-room *, .portal-key-room::after, .boss-warning, .boss-warning span, .boss-hud.enraged, .titan-shockwave, .game-frame > #game-world, .game-frame > .portal-key-room { animation: none !important; } }
+
+/* Dark Knight: readable, telegraphed intensity */
+.mini-boss .knight-health { position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 2; display: flex; gap: 3px; transform: translateX(-50%); pointer-events: none; }
+.mini-boss .knight-health i { display: block; width: 10px; height: 5px; border: 1px solid #fff3bd; border-radius: 2px; background: #f6c46e; box-shadow: 0 0 6px #f6c46e; }
+.mini-boss .knight-health i.lost { background: #241d3d; box-shadow: none; opacity: .6; }
+.mini-boss.defeated .knight-health { display: none; }
+.mini-boss.charging { filter: drop-shadow(0 0 10px #f58bff) brightness(1.25); }
+.mini-boss.charging .enemy-art { animation-duration: .5s; }
+.mini-boss.enraged { filter: drop-shadow(0 0 12px #ff5b50) saturate(1.3); }
+.mini-boss.enraged.charging { filter: drop-shadow(0 0 16px #ff5b50) brightness(1.35); }
+.mini-boss.enraged .knight-health i:not(.lost) { background: #ff7a6b; box-shadow: 0 0 8px #ff5b50; }
+.boss-warning.knight-warning { top: 14%; padding: 6px 18px; border-color: #b991ff; background: linear-gradient(90deg, transparent, #1c1233e6 18% 82%, transparent); animation-duration: 1.7s; }
+.boss-warning.knight-warning span { color: #d9b8ff; letter-spacing: 4px; }
+.boss-warning.knight-warning b { font-size: 1rem; text-shadow: 0 0 12px #b991ff; }
+#game-world.reduced-effects .mini-boss.charging .enemy-art { animation-duration: initial; }
+.mini-boss.enraged.has-enemy-art { --art-glow: #ff5b50; --art-eye: #ff7a6b; --art-trim: #ff9a6b; }
