@@ -2373,6 +2373,81 @@ test("jumping into the top of the level stops the ship instead of throwing it to
   }
 });
 
+test("the portal arena fills the game view and takes every movement key", async () => {
+  // A saved portal location right where the ship starts opens the arena at once.
+  const location = JSON.stringify({ source: "Vega Outpost", index: 0, y: 300 });
+  const { dom, document, window, errors } = await createPage({}, { "orbit-portal-location-eclipse": location });
+  try {
+    await startFirstMission(document);
+    await waitFor(() => document.querySelector(".portal-key-room"), "The portal arena did not open");
+    const room = document.querySelector(".portal-key-room");
+    assert.equal(room.parentElement, document.querySelector(".game-frame"), "The arena is part of the game view");
+    assert.ok(room.querySelector(".portal-room-sky"), "The arena has its own sky");
+    assert.equal(room.querySelector(".portal-room-boundary"), null, "The arena is not drawn as a window");
+    assert.ok(room.querySelector(".portal-boss-bar"), "The Void Warden has a health bar");
+    assert.match(document.querySelector(".boss-warning")?.textContent ?? "", /VOID WARDEN/);
+    const ship = room.querySelector(".portal-room-player");
+    const readX = () => Number(ship.style.transform.match(/translate\((-?[\d.]+)px/)?.[1]);
+    const readY = () => Number(ship.style.transform.match(/translate\(-?[\d.]+px, (-?[\d.]+)px/)?.[1]);
+    const key = (type, code) => window.dispatchEvent(new window.KeyboardEvent(type, { code }));
+    const hold = async (code, ms = 250) => { key("keydown", code); await delay(ms); key("keyup", code); };
+    // Jump and dive first, before the Warden drifts over (the test page has no layout).
+    const floorY = readY();
+    await hold("KeyW", 20);
+    await delay(100);
+    assert.ok(readY() < floorY - 10, "W jumped");
+    const beforeDive = readY();
+    key("keydown", "KeyS"); key("keyup", "KeyS");
+    await delay(60);
+    assert.ok(readY() > beforeDive, "S dives back down");
+    await waitFor(() => readY() >= floorY, "The dive lands on the floor", 800);
+    let x = readX();
+    await hold("KeyD", 150);
+    assert.ok(readX() > x + 10, `D moved the ship right (${x} -> ${readX()})`);
+    x = readX();
+    await hold("KeyA", 120);
+    assert.ok(readX() < x - 10, `A moved the ship left (${x} -> ${readX()})`);
+    x = readX();
+    await hold("ArrowRight", 150);
+    assert.ok(readX() > x + 10, "The right arrow moved the ship");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("landing on the Titan's head damages it and bounces the ship", async () => {
+  const titanRoute = { name: "Vega Outpost", briefing: "Titan test.", length: 8, asteroids: [6], walls: [], enemies: [], spikes: [], gravity: [], boss: true, bossIndex: 2 };
+  const { dom, document, window, errors } = await createPage({
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: titanRoute } },
+  });
+  try {
+    await startFirstMission(document);
+    const titan = document.querySelector("#game-world .boss");
+    assert.ok(titan, "The route has a Titan");
+    assert.ok(titan.classList.contains("has-enemy-art"), "The Titan is drawn with its art from the start");
+    const hud = document.querySelector(".boss-hud");
+    assert.ok(hud?.querySelector(".boss-health-bar"), "The Titan has a health bar");
+    const startHealth = hud.textContent;
+    const key = (type, code) => window.dispatchEvent(new window.KeyboardEvent(type, { code }));
+    const tap = (code) => { key("keydown", code); key("keyup", code); };
+    const player = document.querySelector(".player");
+    const readX = () => Number(player.style.transform.match(/translate\((-?[\d.]+)px/)?.[1]);
+    key("keydown", "ArrowRight");
+    await waitFor(() => readX() >= 340, "The ship did not reach the Titan", 3000);
+    tap("Space");
+    await delay(120);
+    tap("Space");
+    await waitFor(() => hud.textContent !== startHealth, "Landing on the Titan did not damage it", 3000);
+    key("keyup", "ArrowRight");
+    assert.equal(document.querySelector(".game-over-screen"), null, "A stomp does not end the run");
+    assert.match(document.body.textContent, /Titan Core stomped|TITAN CORE/);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
 test("sentries are drawn with their vector art and keep their hitbox size", async () => {
   const { dom, document, errors } = await createPage();
   try {
