@@ -2671,3 +2671,41 @@ body > .game-frame { animation: game-frame-in .42s cubic-bezier(.2, .8, .2, 1) b
 .enemy.has-enemy-art.elite-sentry, #game-world.flipped-route .enemy.has-enemy-art.elite-sentry { --art-trim: #ffcf6e; --art-eye: #ff6b6b; --art-glow: #ff8f5c; }
 .enemy.elite-sentry.charging { filter: drop-shadow(0 0 9px #ff8f5c) brightness(1.3); }
 .projectile.elite-round { border-color: #ffcf6e; box-shadow: 0 0 14px #ff8f5c; }
+
+/* Offline save mode: progress is kept on this device until the server is back. */
+.offline-save-banner {
+  position: fixed;
+  z-index: 10001;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 0.6rem 1rem 0.6rem 2.1rem;
+  border: 1px solid #ffbf69;
+  border-radius: 0.6rem;
+  background: #142b3bf2;
+  color: #fff2d5;
+  font: 600 0.85rem/1.35 system-ui, sans-serif;
+  box-shadow: 0 0.5rem 1.6rem #0009;
+  pointer-events: none;
+  animation: offline-banner-in 0.35s ease-out;
+}
+.offline-save-banner::before {
+  content: "";
+  position: absolute;
+  left: 0.85rem;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: -0.275rem;
+  border-radius: 50%;
+  background: #ffbf69;
+  animation: offline-banner-pulse 1.6s ease-in-out infinite;
+}
+.offline-save-banner.back-online { border-color: #6fe3a5; color: #dcffe9; }
+.offline-save-banner.back-online::before { background: #6fe3a5; animation: none; }
+@keyframes offline-banner-in { from { opacity: 0; transform: translate(-50%, -0.6rem); } }
+@keyframes offline-banner-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .offline-save-banner, .offline-save-banner::before { animation: none; }
+}
