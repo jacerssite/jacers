@@ -93,7 +93,9 @@ let bossesKilled = Number(localStorage.getItem("orbit-bosses-killed") ?? "0");
 let currentLevel = 0;
 let activeRunProof: { runId: string; levelName: string } | null = null;
 let runProofSequence = 0;
-const pendingAsteroidRewards = new Map<string, { level: string; levelIndex: number; asteroidIndex: number }>();
+// Each pickup remembers the run proof it was collected under, so a reward
+// collected before the connection dropped can still be banked afterwards.
+const pendingAsteroidRewards = new Map<string, { level: string; levelIndex: number; asteroidIndex: number; proofId?: string }>();
 let levelAsteroids: Asteroid[] = [];
 let levelObstacles: Obstacle[] = [];
 let levelHazards: Hazard[] = [];
@@ -262,6 +264,15 @@ let accountRedemptionInFlight = false;
 let lastSyncedAccountProgress = "";
 let completedRouteSavePending = false;
 let retryCompletedRouteSave: (() => void) | null = null;
+// After this many saves in a row fail because the server cannot be reached,
+// the game switches to offline mode: progress keeps saving on this device and
+// uploads to the account once the connection works again.
+const OFFLINE_SAVE_FAILURE_LIMIT = 3;
+const OFFLINE_RETRY_INTERVAL_MS = 8000;
+let consecutiveSaveFailures = 0;
+let offlineSaveMode = false;
+let offlineRetryAt = 0;
+let runProofUnreachable = false;
 let pendingAccountProgressConflictIdentity: string | null = null;
 let loadedAccountProgressFor: string | null = null;
 let onlineSessionVersion = 0;
@@ -349,6 +360,60 @@ function isOnlineServiceUnavailable(error: unknown) {
     return (error instanceof ApiError && error.status >= 500) || error instanceof TypeError;
 }
 
+function isConnectionFailure(error: unknown) {
+    return isOnlineServiceUnavailable(error) || globalThis.navigator?.onLine === false;
+}
+
+// True when this device holds the signed-in account's own data and a copy of
+// the last cloud state, so offline changes can be merged safely later.
+function canKeepPlayingOffline() {
+    const identity = accountIdentity(currentOnlineUser);
+    return Boolean(identity && localStorage.getItem("jacer-local-owner") === identity && readProgressSnapshot(identity));
+}
+
+function renderOfflineSaveBanner(message: string, back = false) {
+    let banner = document.querySelector<HTMLElement>(".offline-save-banner");
+    if (!banner) {
+        banner = document.createElement("aside");
+        banner.className = "offline-save-banner";
+        banner.setAttribute("role", "status");
+        // Lives outside <body> because screens replace the body's contents.
+        document.documentElement.append(banner);
+    }
+    banner.classList.toggle("back-online", back);
+    banner.textContent = message;
+}
+
+function enterOfflineSaveMode() {
+    if (offlineSaveMode) return;
+    offlineSaveMode = true;
+    offlineRetryAt = Date.now() + OFFLINE_RETRY_INTERVAL_MS;
+    clearAccountSyncWarning();
+    renderOfflineSaveBanner("Offline mode: the server can't be reached, so your progress is saving to this device. It will upload to your account when the connection is back.");
+}
+
+function exitOfflineSaveMode() {
+    consecutiveSaveFailures = 0;
+    if (!offlineSaveMode) return;
+    offlineSaveMode = false;
+    runProofUnreachable = false;
+    renderOfflineSaveBanner("Back online: your progress from offline mode is saved to your account.", true);
+    globalThis.setTimeout(() => {
+        const banner = document.querySelector(".offline-save-banner.back-online");
+        if (banner && !offlineSaveMode) banner.remove();
+    }, 5000);
+    void flushStoredProofRewards();
+}
+
+// Counts a failed save. Returns true when the game is (now) in offline mode.
+function noteSaveFailure(error: unknown) {
+    if (!isConnectionFailure(error)) return offlineSaveMode;
+    consecutiveSaveFailures++;
+    offlineRetryAt = Date.now() + OFFLINE_RETRY_INTERVAL_MS;
+    if (consecutiveSaveFailures >= OFFLINE_SAVE_FAILURE_LIMIT && canKeepPlayingOffline()) enterOfflineSaveMode();
+    return offlineSaveMode;
+}
+
 function setOnlineUser(user: OnlineUser | null, sameAccount = false) {
     const previousIdentity = accountIdentity(currentOnlineUser);
     const nextIdentity = accountIdentity(user);
@@ -356,6 +421,9 @@ function setOnlineUser(user: OnlineUser | null, sameAccount = false) {
         onlineSessionVersion++;
         accountProgressLoadRetryAt = 0;
         accountProgressLoadFailed = false;
+        consecutiveSaveFailures = 0;
+        offlineSaveMode = false;
+        document.querySelector(".offline-save-banner")?.remove();
         if (sameAccount && loadedAccountProgressFor === previousIdentity) loadedAccountProgressFor = nextIdentity;
         else {
             loadedAccountProgressFor = null;
@@ -1095,6 +1163,7 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
                 localStorage.setItem("jacer-local-owner", identity ?? "");
                 accountProgressLoadRetryAt = 0;
                 accountProgressLoadFailed = false;
+                exitOfflineSaveMode();
                 clearAccountSyncWarning();
                 return;
             }
@@ -1125,6 +1194,7 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
                 loadedAccountProgressFor = identity;
                 accountProgressLoadRetryAt = 0;
                 accountProgressLoadFailed = false;
+                exitOfflineSaveMode();
                 if (conflictCount) showAccountProgressConflictNotice(identity);
                 else clearAccountSyncWarning();
                 return;
@@ -1152,6 +1222,7 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
                 loadedAccountProgressFor = identity;
                 accountProgressLoadRetryAt = 0;
                 accountProgressLoadFailed = false;
+                exitOfflineSaveMode();
                 if (conflictCount) showAccountProgressConflictNotice(identity);
                 else clearAccountSyncWarning();
                 return;
@@ -1168,6 +1239,7 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
             localStorage.setItem("jacer-local-owner", identity ?? "");
             accountProgressLoadRetryAt = 0;
             accountProgressLoadFailed = false;
+            exitOfflineSaveMode();
             clearAccountSyncWarning();
             return;
         }
@@ -1183,6 +1255,7 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
         applySyncedProgress(localProgress, result.progress);
         lastSyncedAccountProgress = serializeAccountProgress(result.progress);
         rememberProgressSnapshot(identity, result.progress);
+        exitOfflineSaveMode();
         clearAccountSyncWarning();
     } catch (error) {
         if (error instanceof ApiError && error.status === 403 && error.message.startsWith("Your account is being deleted:")) {
@@ -1215,14 +1288,21 @@ async function syncAccountProgress(direction: "load" | "save", force = false) {
             const conflict = error instanceof ApiError && error.status === 409;
             if (conflict) loadedAccountProgressFor = null;
             const reason = error instanceof Error ? error.message : "Online service error.";
-            showAccountSyncWarning(conflict
-                ? reason
-                : `Your changes remain saved on this device but have not been confirmed online. Saving will retry automatically. ${reason}`);
+            if (!conflict && noteSaveFailure(error)) {
+                // Offline mode already tells the player their progress is
+                // kept on this device; no need for a warning on every try.
+            } else {
+                showAccountSyncWarning(conflict
+                    ? reason
+                    : `Your changes remain saved on this device but have not been confirmed online. Saving will retry automatically. ${reason}`);
+            }
         } else if (direction === "load" && accountIdentity(currentOnlineUser) === identity) {
             const reason = error instanceof Error ? error.message : "Online service error.";
             accountProgressLoadRetryAt = Date.now() + 5000;
             accountProgressLoadFailed = true;
-            showAccountProgressLoadWarning(`Your account progress could not be loaded, so gameplay is paused to protect your saved data. Retry the account sync. ${reason}`);
+            if (!noteSaveFailure(error)) {
+                showAccountProgressLoadWarning(`Your account progress could not be loaded, so gameplay is paused to protect your saved data. Retry the account sync. ${reason}`);
+            }
         }
         throw error;
     } finally {
@@ -1662,7 +1742,18 @@ export function startApp() {
         else if (musicUnlocked) void musicContext.resume().catch((error: unknown) => console.error("Could not resume background music:", error));
     });
     if (!accountProgressTimer) accountProgressTimer = globalThis.setInterval(() => {
-        if (!offlineOwnerMode && currentOnlineUser) {
+        if (!offlineOwnerMode && currentOnlineUser && offlineSaveMode) {
+            // In offline mode, check the connection every few seconds (or right
+            // away when the browser reports it is back). A forced save also
+            // works when nothing changed, so reconnection is always noticed.
+            if (Date.now() >= offlineRetryAt) {
+                offlineRetryAt = Date.now() + OFFLINE_RETRY_INTERVAL_MS;
+                const reconnect = loadedAccountProgressFor === accountIdentity(currentOnlineUser)
+                    ? syncAccountProgress("save", true)
+                    : syncAccountProgress("load");
+                void reconnect.catch((error: unknown) => console.warn("Still offline; progress stays on this device:", error));
+            }
+        } else if (!offlineOwnerMode && currentOnlineUser) {
             if (loadedAccountProgressFor === accountIdentity(currentOnlineUser)) {
                 void syncAccountProgress("save").catch((error: unknown) => console.error("Could not sync account progress:", error));
                 void refreshRemoteProgressIfChanged();
@@ -1674,6 +1765,7 @@ export function startApp() {
             }
         }
     }, 1000);
+    globalThis.addEventListener("online", () => { offlineRetryAt = 0; });
     if (!accountNoticeTimer) accountNoticeTimer = globalThis.setInterval(() => void refreshAccountNotices(), 7000);
 }
 
@@ -7394,19 +7486,24 @@ async function requestRunProof(levelName: string, sequence: number) {
         });
         if (sequence !== runProofSequence || levels[currentLevel]?.name !== levelName || typeof response.runId !== "string") return;
         activeRunProof = { runId: response.runId, levelName };
+        runProofUnreachable = false;
+        pendingAsteroidRewards.forEach((reward) => { if (reward.level === levelName && !reward.proofId) reward.proofId = response.runId; });
         void flushPendingAsteroidRewards(levelName).catch((error: unknown) => console.warn("Could not flush asteroid rewards after run verification:", error));
     } catch (error) {
-        if (sequence === runProofSequence) console.warn("Online run verification is unavailable:", error);
+        if (sequence === runProofSequence) {
+            if (isConnectionFailure(error)) runProofUnreachable = true;
+            console.warn("Online run verification is unavailable:", error);
+        }
     }
 }
 
-async function submitAsteroidReward(level: string, levelIndex: number, asteroidIndex: number) {
-    if (!currentOnlineUser) return;
-    const proofId = getRunProofId(level);
-    if (!proofId) return;
+async function submitAsteroidReward(level: string, levelIndex: number, asteroidIndex: number): Promise<unknown> {
+    if (!currentOnlineUser) return null;
     const key = `${level}\u0000${asteroidIndex}`;
     const pending = pendingAsteroidRewards.get(key);
-    if (!pending) return;
+    if (!pending) return null;
+    const proofId = pending.proofId ?? getRunProofId(level);
+    if (!proofId) return null;
     try {
         const sent = getLocalAccountProgress();
         const result = await apiRequest<{ progress: Record<string, string> }>("/rewards/asteroid", {
@@ -7418,21 +7515,38 @@ async function submitAsteroidReward(level: string, levelIndex: number, asteroidI
         applySyncedProgress(sent, result.progress);
         lastSyncedAccountProgress = serializeAccountProgress(result.progress);
         rememberProgressSnapshot(accountIdentity(currentOnlineUser), result.progress);
+        return null;
     } catch (error) {
         // A proof can still be arriving or the API can be momentarily busy.
         // Keep the event in memory and retry when the level is completed; no
         // local balance is ever treated as an earned online reward.
         if (!(error instanceof ApiError) || error.status !== 409) console.warn("Could not bank asteroid reward:", error);
+        return error;
     }
+}
+
+// After offline mode ends, bank pickups whose run was verified before the
+// connection dropped. Pickups from runs that never got a proof stay unpaid:
+// the server only pays rewards it can verify.
+async function flushStoredProofRewards() {
+    const rewards = [...pendingAsteroidRewards.values()].filter((reward) => reward.proofId);
+    for (const reward of rewards) await submitAsteroidReward(reward.level, reward.levelIndex, reward.asteroidIndex);
 }
 
 async function flushPendingAsteroidRewards(level: string) {
     const rewards = [...pendingAsteroidRewards.values()].filter((reward) => reward.level === level);
     if (!rewards.length) return;
-    if (!getRunProofId(level)) await waitForRunProof(level);
-    if (!getRunProofId(level)) throw new Error("Run verification is still pending. Your collected asteroids have not been saved yet.");
-    await Promise.all(rewards.map((reward) => submitAsteroidReward(reward.level, reward.levelIndex, reward.asteroidIndex)));
+    if (rewards.some((reward) => !reward.proofId) && !getRunProofId(level)) await waitForRunProof(level);
+    if (rewards.some((reward) => !reward.proofId) && !getRunProofId(level)) {
+        // Marked as a connection problem when the server could not be
+        // reached, so the route save retries and can switch to offline mode.
+        if (runProofUnreachable) throw new ApiError("Run verification needs a connection. Your collected asteroids have not been saved yet.", 503);
+        throw new Error("Run verification is still pending. Your collected asteroids have not been saved yet.");
+    }
+    const errors = await Promise.all(rewards.map((reward) => submitAsteroidReward(reward.level, reward.levelIndex, reward.asteroidIndex)));
     const unsavedCount = rewards.filter((reward) => pendingAsteroidRewards.has(`${reward.level}\u0000${reward.asteroidIndex}`)).length;
+    const connectionError = errors.find((error) => error && isConnectionFailure(error));
+    if (unsavedCount && connectionError) throw new ApiError(`${unsavedCount} collected asteroid${unsavedCount === 1 ? "" : "s"} could not be saved because the server can't be reached.`, 503);
     if (unsavedCount) throw new Error(`${unsavedCount} collected asteroid${unsavedCount === 1 ? "" : "s"} could not be saved. Stay signed in and try again.`);
 }
 
@@ -7457,7 +7571,8 @@ function startGame(levelIndex = currentLevel) {
         showCompletedRouteSaveWarning("Your previous route clear is still waiting to save. Retry the save before starting another route.");
         return;
     }
-    if (currentOnlineUser && !ownerChangesAreLocal() && loadedAccountProgressFor !== accountIdentity(currentOnlineUser)) {
+    if (currentOnlineUser && !ownerChangesAreLocal() && loadedAccountProgressFor !== accountIdentity(currentOnlineUser)
+        && !(offlineSaveMode && canKeepPlayingOffline())) {
         showAccountProgressLoadWarning("Your account progress is still syncing. Gameplay is paused until your saved account data is restored.");
         return;
     }
@@ -7571,26 +7686,80 @@ function showWinScreen() {
         }
         return button;
     };
+    let routeSaveFinished = false;
+    let routeSaveInFlight = false;
+    let routeSaveConnectionFailures = 0;
+    let routeSaveRetryTimer = 0;
+    const finishRouteSave = (statusText: string) => {
+        routeSaveFinished = true;
+        globalThis.clearTimeout(routeSaveRetryTimer);
+        completedRouteSavePending = false;
+        retryCompletedRouteSave = null;
+        routeSaveActions.forEach((action) => { action.disabled = false; });
+        routeSaveRetry.hidden = true;
+        progressSaveStatus.textContent = statusText;
+    };
     const saveCompletedRoute = async () => {
-        if (!routeSavePending || !currentOnlineUser) return;
+        if (!routeSavePending || !currentOnlineUser || routeSaveFinished || routeSaveInFlight) return;
+        globalThis.clearTimeout(routeSaveRetryTimer);
+        routeSaveInFlight = true;
+        routeSaveRetry.disabled = true;
+        routeSaveRetry.textContent = "Retrying...";
+        let reachedProgressSave = false;
         try {
             if (ownerChangesAreLocal()) {
                 throw new Error("Owner change scope is Local. Change it to Public in the Control Center, then retry this route save.");
             }
             await flushPendingAsteroidRewards(level.name);
-            await syncAccountProgress("save", true);
-            completedRouteSavePending = false;
-            retryCompletedRouteSave = null;
-            routeSaveActions.forEach((action) => { action.disabled = false; });
-            routeSaveRetry.hidden = true;
-            progressSaveStatus.textContent = "Route progress saved to your account.";
+            reachedProgressSave = true;
+            // If an earlier failed sync left the account unloaded, a load
+            // merges this device's progress (including this clear) and
+            // uploads it; a plain save would refuse until then.
+            if (loadedAccountProgressFor !== accountIdentity(currentOnlineUser)) await syncAccountProgress("load");
+            else await syncAccountProgress("save", true);
+            finishRouteSave("Route progress saved to your account.");
             clearAccountSyncWarning();
         } catch (error) {
             const message = error instanceof Error ? error.message : "online service error";
-            progressSaveStatus.textContent = `Route progress could not be saved: ${message}`;
+            const connectionFailure = isConnectionFailure(error);
+            if (connectionFailure) {
+                routeSaveConnectionFailures++;
+                // The progress save counts its own failures; count the ones
+                // that happened before it (banking asteroid rewards) here.
+                if (!reachedProgressSave) noteSaveFailure(error);
+            }
+            // After a few tries with no connection, stop blocking the player:
+            // the route clear is already stored on this device and uploads
+            // automatically once the server can be reached again.
+            if (connectionFailure && canKeepPlayingOffline()
+                && (offlineSaveMode || routeSaveConnectionFailures >= OFFLINE_SAVE_FAILURE_LIMIT)) {
+                enterOfflineSaveMode();
+                clearAccountSyncWarning();
+                let unverifiedAsteroids = 0;
+                pendingAsteroidRewards.forEach((reward, key) => {
+                    if (reward.level === level.name && !reward.proofId) {
+                        pendingAsteroidRewards.delete(key);
+                        unverifiedAsteroids++;
+                    }
+                });
+                finishRouteSave(`Offline mode: the server can't be reached, so this route clear is saved on this device. It will upload to your account when the connection is back.${unverifiedAsteroids
+                    ? ` ${unverifiedAsteroids} asteroid${unverifiedAsteroids === 1 ? "" : "s"} from this run couldn't be verified without a connection, so ${unverifiedAsteroids === 1 ? "it wasn't" : "they weren't"} added.`
+                    : ""}`);
+                return;
+            }
+            progressSaveStatus.textContent = connectionFailure
+                ? `Route progress could not be saved yet (try ${routeSaveConnectionFailures} of ${OFFLINE_SAVE_FAILURE_LIMIT}). Trying again automatically... ${message}`
+                : `Route progress could not be saved: ${message}`;
             routeSaveRetry.hidden = false;
             showCompletedRouteSaveWarning(`Route progress is not saved yet: ${message}`);
             console.error("Could not save completed route progress:", error);
+            if (connectionFailure) {
+                routeSaveRetryTimer = globalThis.setTimeout(() => void saveCompletedRoute(), Math.min(15000, 1500 * routeSaveConnectionFailures));
+            }
+        } finally {
+            routeSaveInFlight = false;
+            routeSaveRetry.disabled = false;
+            routeSaveRetry.textContent = "Retry route save";
         }
     };
     if (routeSavePending) retryCompletedRouteSave = () => { void saveCompletedRoute(); };
@@ -9006,7 +9175,7 @@ if (portalTravelInProgress) return;
             // Playtests and community levels never pay out rewards.
         } else if (currentOnlineUser) {
             const rewardKey = `${levelName}\u0000${index}`;
-            pendingAsteroidRewards.set(rewardKey, { level: levelName, levelIndex: currentLevel, asteroidIndex: index });
+            pendingAsteroidRewards.set(rewardKey, { level: levelName, levelIndex: currentLevel, asteroidIndex: index, proofId: getRunProofId(levelName) });
             void submitAsteroidReward(levelName, currentLevel, index);
         } else if (asteroid.present) {
             setChristmasPresents(getChristmasPresents() + 1);
@@ -9019,7 +9188,9 @@ if (portalTravelInProgress) return;
         }
         claimLabel.textContent = `${levelAsteroids.filter((item) => item.claimed).length} / ${levelAsteroids.length}`;
         statusLabel.textContent = isLevelMakerPreview ? "Practice asteroid collected. Playtests do not grant rewards." : currentOnlineUser
-            ? "Asteroid secured. Banking the verified reward..."
+            ? offlineSaveMode && !getRunProofId(levelName)
+                ? "Offline: asteroid rewards need a connection to be verified, so this one can't be banked."
+                : "Asteroid secured. Banking the verified reward..."
             : asteroid.present ? "Present secured for the winter wheel." : asteroid.special ? "Special asteroid secured. Spend it in the roll wheel." : "Asteroid claimed. This one is secured permanently.";
         document.querySelectorAll(".asteroid")[index]?.classList.add("claimed");
     } });

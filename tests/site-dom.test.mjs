@@ -2693,3 +2693,97 @@ test("the level editor autosaves unfinished drafts on the device and reopens the
     dom.window.close();
   }
 });
+
+// A short route whose hazards sit past its end (they are filtered out), so
+// holding right flies straight to the beacon.
+const OPEN_ROUTE = { name: "Vega Outpost", briefing: "Save test.", length: 4, asteroids: [], walls: [20, 21], enemies: [20, 21], spikes: [20], gravity: [] };
+
+async function clearOpenRoute(document, window) {
+  await startFirstMission(document);
+  const key = (type, code) => window.dispatchEvent(new window.KeyboardEvent(type, { code }));
+  const tap = (code) => { key("keydown", code); key("keyup", code); };
+  // The route keeps one sentry: arm the cannon and shoot it while flying right.
+  tap("Digit4");
+  key("keydown", "ArrowRight");
+  const fire = window.setInterval(() => tap("KeyE"), 120);
+  try {
+    await waitFor(() => /Claim/.test(document.querySelector(".win-screen h1")?.textContent ?? ""), "The route was not cleared", 8000);
+  } finally {
+    window.clearInterval(fire);
+    key("keyup", "ArrowRight");
+  }
+}
+
+test("a route clear that can't reach the server retries, then switches to offline mode and uploads when back online", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  let serverReachable = false;
+  let failedWrites = 0;
+  let savedProgress = null;
+  const { dom, document, window, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: OPEN_ROUTE } },
+    "GET /api/account/progress": { progress: { "orbit-claims": "100", "orbit-powerups": JSON.stringify({ cannon: 3 }) } },
+    "PUT /api/account/progress": ({ init }) => {
+      if (!serverReachable) { failedWrites++; return { status: 503, json: { error: "Progress service unavailable" } }; }
+      savedProgress = JSON.parse(init.body).progress;
+      return { progress: savedProgress };
+    },
+    "POST /api/runs/start": { status: 503, json: { error: "Service unavailable" } },
+    "POST /api/runs": { status: 503, json: { error: "Service unavailable" } },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    await clearOpenRoute(document, window);
+    const status = () => [...document.querySelectorAll(".win-screen .online-service-status")].map((item) => item.textContent).join(" | ");
+    await waitFor(() => /Offline mode/.test(status()), "Repeated failures should switch to offline mode", 12000);
+    assert.ok(failedWrites >= 3, `Saving was tried ${failedWrites} times before switching to offline mode`);
+    assert.match(document.querySelector(".offline-save-banner").textContent, /saving to this device/);
+    assert.equal(document.querySelector(".account-sync-warning"), null, "Offline mode replaces the failure warning");
+    assert.equal(window.localStorage.getItem("orbit-level-complete-0"), "1", "The route clear is kept on this device");
+    const leave = [...document.querySelectorAll(".win-screen button")].find((button) => button.textContent === "Mission select");
+    assert.ok(leave && !leave.disabled, "The player is no longer stuck on the win screen");
+    assert.ok([...document.querySelectorAll(".win-screen button")].find((button) => button.textContent === "Retry route save").hidden, "No manual retry is needed");
+
+    // Playing on while offline is allowed.
+    const before = failedWrites;
+    leave.click();
+    await waitFor(() => document.querySelector(".level-button:not([disabled])"), "Mission select did not open");
+    document.querySelector(".level-button:not([disabled])").click();
+    await waitFor(() => document.querySelector(".game-frame"), "Another route should start in offline mode");
+
+    serverReachable = true;
+    window.dispatchEvent(new window.Event("online"));
+    await waitFor(() => savedProgress, "Progress did not upload once the server was back", 4000);
+    assert.equal(savedProgress["orbit-level-complete-0"], "1", "The offline route clear reached the account");
+    await waitFor(() => /Back online/.test(document.querySelector(".offline-save-banner")?.textContent ?? ""), "Reconnection was not announced");
+    assert.ok(failedWrites >= before);
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("a single failed route save retries automatically without offline mode", async () => {
+  const user = { username: "Pilot_7", role: "player", appearOffline: false };
+  let writes = 0;
+  const { dom, document, window, errors } = await createPage({
+    "/api/auth/session": { user },
+    "/api/settings": { goldenTimeLimitMs: 60000, rouletteTiers: [], updateLog: [], builtinLevelOverrides: { 0: OPEN_ROUTE } },
+    "GET /api/account/progress": { progress: { "orbit-claims": "100", "orbit-powerups": JSON.stringify({ cannon: 3 }) } },
+    "PUT /api/account/progress": ({ init }) => {
+      writes++;
+      if (writes === 1) return { status: 503, json: { error: "Progress service unavailable" } };
+      return { progress: JSON.parse(init.body).progress };
+    },
+    "POST /api/runs": { status: 503, json: { error: "Service unavailable" } },
+  });
+  try {
+    await waitFor(() => document.querySelector('[aria-label="Account: Pilot_7"]'), "Account did not load");
+    await clearOpenRoute(document, window);
+    await waitFor(() => /saved to your account/.test([...document.querySelectorAll(".win-screen .online-service-status")].map((item) => item.textContent).join(" ")), "The retry did not save the route", 5000);
+    assert.equal(document.querySelector(".offline-save-banner"), null, "One failure does not switch to offline mode");
+    assert.deepEqual(errors, []);
+  } finally {
+    dom.window.close();
+  }
+});
